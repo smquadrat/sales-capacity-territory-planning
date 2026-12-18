@@ -1,5 +1,13 @@
 # Deciding where sales capacity goes next quarter
 
+**[Live dashboard](https://sales-capacity-planning.streamlit.app/)** · [QBR one-pager (PDF)](reports/qbr_one_pager.pdf) · [Capacity memo to the CRO and CFO](#sample-memo-synthetic-company) · [Essay: AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
+
+[![ci](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1F3A5F.svg)](LICENSE)
+![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-4A7BA6.svg)
+![DuckDB](https://img.shields.io/badge/SQL-DuckDB-8A96A3.svg)
+![Optimizer](https://img.shields.io/badge/optimizer-SciPy%20MILP-8A96A3.svg)
+
 I built a sales capacity model in DuckDB SQL and SciPy. Given a fixed AE headcount, it recommends which
 territories should gain or lose reps and which product-qualified leads (PQLs) should go to sales.
 
@@ -18,14 +26,6 @@ the synthetic company only. The main gaps are listed under [What the model ignor
 
 The capacity example in my essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
 comes from this model. [A short summary of the model](https://sebastianquadrat.com/work/#territory) is on my website.
-
-[![ci](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-1F3A5F.svg)](LICENSE)
-![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12-4A7BA6.svg)
-![DuckDB](https://img.shields.io/badge/SQL-DuckDB-8A96A3.svg)
-![Optimizer](https://img.shields.io/badge/optimizer-SciPy%20MILP-8A96A3.svg)
-
-One-page summary: [reports/qbr_one_pager.pdf](reports/qbr_one_pager.pdf)
 
 ![System overview](docs/diagrams/system_schematic.png)
 
@@ -375,3 +375,5 @@ sales-capacity-territory-planning/
 ├── CHANGELOG.md
 └── tests/test_sql_and_optimizer.py
 ```
+
+Author: Sebastian Quadrat. License: MIT.

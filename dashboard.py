@@ -177,6 +177,11 @@ st.caption(
     "Quarterly business review on a synthetic B2B SaaS / AI warehouse: 50,000 accounts, "
     "six quarters (2025-Q1 to 2026-Q2, snapshot 2026-05-15). All data is generated."
 )
+st.caption(
+    "By Sebastian Quadrat · "
+    "[Source on GitHub](https://github.com/smquadrat/sales-capacity-territory-planning) · "
+    "[The essay this model supports](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)"
+)
 
 tab1, tab2, tab3 = st.tabs(
     [
