@@ -12,8 +12,7 @@ two decoys planted in it. The model found all three problems and ignored both de
 
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
-$0.25M to $2.45M. The plan beats the current allocation in 95% of 2,000 simulated quarters. The leads it routes
-convert at 42.5%, against 19.0% across all signups. Once moved reps are fully ramped, the optimized plan lifts
+$0.25M to $2.45M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Once moved reps are fully ramped, the optimized plan lifts
 ARR 14.2% against 9.6% for a coverage-based rule ([details](#optimizer-vs-simple-rules)). These figures describe
 the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
@@ -189,9 +188,7 @@ A second company generated with seed 7 shows the same pattern: 12.4% for the opt
 
 The PQL score adds developer breadth (35 points), API momentum (35) and AI-native fit (30). An account is Tier 1
 only when all three PQL gates hold. The routing cutoff is the lowest score whose unassigned queue fits the
-AI-native AE slots left in the optimized plan, with precision above 30%. At default settings that is 196 slots
-and a cutoff of 100 (166 accounts, 42.5% precision against 19.0% for all signups, 18.8% recall). Routing all of Tier 1 (cutoff 85) would need
-130 more slots, which is the case for adding West AI-native headcount.
+AI-native AE slots left in the optimized plan, with precision above 30%. At default settings that is 196 slots, because the plan takes up to 60% of the 326 recent Tier 1 leads with no AE. The cutoff is 100, the top score, which sends 166 of those leads. The next cutoff, 95, would send 286. The projected gain assumes all 196 slots are filled, so the other 30 leads would have to score below 100. Of all 1,045 leads that have reached the top score, 42.5% converted, against 19.0% of all 12,416 scored leads. Those 1,045 account for 18.8% of conversions. Routing all 326 recent Tier 1 leads with no AE (cutoff 85) would mean 130 more leads than the 196 slots. Lifting the 60% limit would cover about 70 of them with the same headcount. The other 60 or so, mostly in the West, are the case for adding AI-native headcount.
 
 ## What the model ignores
 
