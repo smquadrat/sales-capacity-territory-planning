@@ -2,7 +2,7 @@ duckdb>=1.1
 numpy>=1.26
 pandas>=2.1
 scipy>=1.11
-plotly>=5.20
-streamlit>=1.40
+plotly==7.2.0
+streamlit==1.68.0
 pytest>=8.0
 ruff>=0.6

@@ -247,6 +247,15 @@ SELECT
     n_rest,
     ROUND(conv_high, 4)                                          AS conversion_high_volume,
     ROUND(conv_rest, 4)                                          AS conversion_rest,
-    ROUND(conv_high / NULLIF(conv_rest, 0), 2)                   AS lift
+    ROUND(conv_high / NULLIF(conv_rest, 0), 2)                   AS lift,
+    -- Pooled two-proportion z. The signal earns a place in the score only if some
+    -- segment shows a positive lift at z >= 2.58 (p < 0.01, two-sided).
+    ROUND(
+        (conv_high - conv_rest) / NULLIF(SQRT(
+            ((conv_high * n_high + conv_rest * n_rest) / NULLIF(n_high + n_rest, 0))
+            * (1 - (conv_high * n_high + conv_rest * n_rest) / NULLIF(n_high + n_rest, 0))
+            * (1.0 / NULLIF(n_high, 0) + 1.0 / NULLIF(n_rest, 0))
+        ), 0),
+    2)                                                           AS z_score
 FROM rates
 ORDER BY scope = 'Pooled' DESC, scope;

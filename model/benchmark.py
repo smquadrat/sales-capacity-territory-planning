@@ -90,7 +90,9 @@ def _ranked_rule(inputs: OptimizerInputs, s: OptimizerSettings, value: np.ndarra
 
 def coverage_rule(inputs: OptimizerInputs, s: OptimizerSettings) -> float:
     """Projected ARR when reps move from high- to low-coverage territories."""
-    return _ranked_rule(inputs, s, -inputs.pods["pipeline_coverage"].to_numpy())
+    # A pod with no quota left has undefined coverage. The rule treats it as the most covered.
+    coverage = inputs.pods["pipeline_coverage"].to_numpy(dtype=float)
+    return _ranked_rule(inputs, s, -np.nan_to_num(coverage, nan=np.inf))
 
 
 def arr_per_rep_greedy(inputs: OptimizerInputs, s: OptimizerSettings) -> float:

@@ -1,6 +1,6 @@
 # Deciding where sales capacity goes next quarter
 
-**[Live dashboard](https://sales-capacity-planning.streamlit.app/)** · [QBR one-pager (PDF)](reports/qbr_one_pager.pdf) · [Capacity memo to the CRO and CFO](#sample-memo-synthetic-company) · [Essay: AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
+**[Live app](https://sales-capacity-planning.streamlit.app/)** · [QBR one-pager (PDF)](reports/qbr_one_pager.pdf) · [Capacity memo to the CRO and CFO](#sample-memo-synthetic-company) · [Essay: AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
 
 [![ci](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1F3A5F.svg)](LICENSE)
@@ -17,12 +17,15 @@ to choose rep moves and routing volume. Scenario runs then re-solve the plan und
 All data is synthetic: a 50,000-account B2B SaaS company generated from seed 42, with three problems and
 two decoys planted in it. The analysis recovers all three and rejects both decoys. The
 [recovery check](#recovery-check-planted-vs-found) compares each planted value with what the SQL reported.
+The same SQL and optimizer were then rerun on 40 companies rebuilt from other seeds, so no result rests on
+one draw of the data ([company study](#company-study-40-regenerated-companies)).
 
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
-$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Once moved reps are fully ramped, the optimized plan lifts
-ARR 14.2% against 9.6% for a coverage-based rule ([details](#optimizer-vs-simple-rules)). These figures describe
-the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
+$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Solved with moved reps at full productivity, the plan lifts
+ARR 14.2% against 9.6% for a coverage-based rule ([details](#optimizer-vs-simple-rules)). That solve moves 9 reps.
+Holding this quarter's 7 moves fixed instead, the gain reaches $1.50M by the third quarter. On all 40 regenerated
+companies the optimizer is never beaten by either simple rule. These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
 The capacity example in my essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
 comes from this model. [A short summary of the model](https://sebastianquadrat.com/work/#territory) is on my website.
@@ -41,8 +44,9 @@ or customer data is used.
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python data/generate_synthetic_gtm.py   # builds data/gtm.duckdb
-pytest -v                               # 40 tests
-streamlit run dashboard.py              # dashboard; builds the warehouse if missing
+pytest -v                               # 60 tests
+streamlit run dashboard.py              # the workbench app; builds the warehouse if missing
+python -m model.checks                  # company and null studies, property checks, range stability (about three minutes)
 ```
 
 ## Findings
@@ -58,7 +62,9 @@ and Mid-Market workspaces (see [Funnel test plan](#funnel-test-plan)).
 ### Year-end dip
 
 Every segment dropped in 2025-Q4. A quarter-over-quarter alert would fire on it. The control group fell by about
-the same amount, so the diff-in-diff shows no break.
+the same amount, so the diff-in-diff shows no break. The SQL labels a quarter as a dip the whole funnel shared
+when the control's fall is significant (p < 0.01), every other segment fell too and none fell 10 points or more
+beyond the control, the size at which the cliff alert fires.
 
 ### Unowned leads
 
@@ -75,8 +81,9 @@ to the under-covered territories and routes the top leads to AI-native reps.
 ### API volume
 
 Accounts with heavy API traffic convert 1.31x as often when all segments are pooled. Within each segment the
-lift is about 1.0x. AI-native accounts use more API and convert slightly better, which accounts for the pooled
-lift. API volume is not part of the lead score.
+lift is about 1.0x (z = 0.10 and -0.23, against 5.24 pooled). AI-native accounts use more API and convert
+slightly better, which accounts for the pooled lift. API volume stays out of the lead score unless some segment
+shows a positive lift at p < 0.01.
 
 ### Recovery check: planted vs. found
 
@@ -87,11 +94,77 @@ test with a tolerance.
 
 | Check | Planted in the data | What the analysis reported |
 |---|---|---|
-| Activation drop | Step 3 conversion falls from about 64% to about 41% for PLG and Mid-Market from 2025-Q2 | 63.3% to 39.3%, z = -17.3 and -13.7; 21 to 26.5 points net of the control group |
-| High-value leads with no owner | Top AI leads close about 2.4x faster at about 2.8x the deal size; about 60% unassigned | 2.4x faster, 2.83x deal size, 60% unassigned |
-| Mis-sized territories | Two West territories at 1.7x to 2.0x pipeline coverage; Mid-Market East at 5.4x to 6.0x | 1.81x and 1.88x; Mid-Market East at 5.80x, 190% of rated load, 13% win rate |
+| Activation drop | Step 3 conversion falls from about 64% to about 41% for PLG and Mid-Market from 2025-Q2 | 63.3% to 39.3%, z = -17.3 and -13.7. 21 to 26.5 points net of the control group |
+| High-value leads with no owner | Top AI leads close about 2.4x faster at about 2.8x the deal size. About 60% unassigned | 2.4x faster, 2.83x deal size, 60% unassigned |
+| Mis-sized territories | Two West territories at 1.7x to 2.0x pipeline coverage. Mid-Market East at 5.4x to 6.0x | 1.81x and 1.88x. Mid-Market East at 5.80x, 190% of rated load, 13% win rate |
 | Year-end dip (decoy) | Lower-intent year-end signups in every segment | Flagged as an all-segment dip in 2025-Q4 and netted out |
-| API volume (decoy) | Raw API volume that predicts conversion only when segments are pooled | 1.31x lift pooled, 1.01x and 0.97x within segment; left out of the score |
+| API volume (decoy) | Raw API volume that predicts conversion only when segments are pooled | 1.31x lift pooled, 1.01x and 0.97x within segment. Left out of the score |
+
+### Company study: 40 regenerated companies
+
+A recovery check on one company could be luck or a pipeline tuned to that company. `model/checks.py` rebuilds
+the company from seeds 1 to 40, reruns the same SQL and optimizer and judges each finding by the decision a reader
+would act on. One row per company is in [docs/evidence/company_study.csv](docs/evidence/company_study.csv).
+
+| Check | Companies where it holds |
+|---|---:|
+| Setup drop found in 2025-Q2, significant and net of the control, with any control-segment alert falling in a quarter labelled as a shared dip | 40 of 40 |
+| High-value leads with no rep found | 40 of 40 |
+| Mis-sized territories found (two West pods short, Mid-Market East overloaded, the rest balanced) | 40 of 40 |
+| API volume shows a pooled signal and is rejected | 40 of 40 |
+| Year-end dip labelled as shared | 33 of 40 |
+| The plan moves reps out of Mid-Market into the short West pods | 40 of 40 |
+| The optimizer is not beaten by either simple rule, at a 60% ramp or solved at full productivity | 40 of 40 |
+
+At this quarter's 60% ramp the optimizer's lead runs from 0 to 3.9 points: never behind, sometimes level. Solved
+with moved reps at full productivity, it leads the coverage rule by 2.9 to 6.7 points and the ARR-per-rep ranking
+by 4.6 to 8.4.
+
+The study changed two rules. I used companies 1 to 20 to revise them and ran companies 21 to 40 once, after the
+rules were fixed:
+
+- **The year-end dip.** v3 labelled a quarter seasonal only if every segment fell. Cohort noise in one segment
+  could defeat that. A chance dip in the control could also label the real break seasonal. v3 labelled the dip in
+  11 of the first 20 companies. The rule above labels it in 18 of those 20 and 15 of the held-out 20. In six of the
+  seven misses the control's year-end fall was 1.7 to 3.6 points, too small to tell from noise at about 2,500
+  control workspaces a quarter. In the seventh the rule labelled 2025-Q4 and also 2026-Q2. The diff-in-diff nets
+  the dip out either way, so no miss turned the dip into a break.
+- **The API decoy.** v3 judged the signal against a fixed band around a lift of 1.0, which it passed in 13 of
+  the first 20 companies. The SQL now reports a z-score per segment. The decoy is rejected in all 40.
+
+The SQL's thresholds are now frozen. If a rule changes again, the change will be reported on fresh seeds.
+
+Why p < 0.01 for the decoy: only a positive lift counts, so each segment is a one-sided test. With two segments
+per company, p < 0.05 would wrongly admit the signal in about one company in twenty and p < 0.01 in about one in a
+hundred. The bar was set before any segment z-score had been computed. The largest within-segment z across the 40
+companies was 2.2.
+
+What the study does not test: the 40 companies share the generator's structure, so they test robustness to
+sampling and cohort noise, not to a differently built company (diverging pre-trends, say). The same person wrote
+the generator and the SQL.
+
+### Null companies: nothing planted
+
+`null_study` builds 20 companies with the three problems switched off: no setup-flow change, most high-value leads
+already owned and every pod at healthy coverage, load and win rate. The two decoys stay in. Across the 20, the
+analysis reports no setup break, no significant drop, no lead leak and no pod short of pipeline or overloaded. The
+largest gap against the control was 11.9 points, in the current half-quarter with the fewest workspaces. It
+did not trip the alert. The dip is labelled in 18 and the API signal rejected in all 20.
+
+The plan still moves 1 to 3 reps in every null company, for a gain of 2.2% to 5.5% from moves. The reps go to
+Enterprise pods, where large pools of untouched accounts and bigger deals make a rep worth more. That gain rests on
+the whitespace assumption (a fifth of untouched accounts qualify when a rep has capacity). So part of any moves gain,
+including the planted company's, reflects whitespace and deal size, not the diagnosed imbalance.
+
+The null run also exposed a SQL bug. A pod that had already met its quota had no remaining quota, so its coverage was
+undefined and the status rule labelled it over-allocated. Such pods now get their own status, QUOTA_MET. The bug never
+fired on the planted companies.
+
+### Other checks
+
+Two more checks run on the seed-42 company. On 100 random plan settings the bridge sums to the total exactly,
+pod ARR plus self-serve ARR equals the total. No headcount, deal cap, pod floor or routing limit is broken.
+Across 20 Monte Carlo seeds, the P10 of the gain runs $185K to $269K and the P90 $2.40M to $2.55M.
 
 ## How it works
 
@@ -112,7 +185,7 @@ flowchart TD
     G --> Q4["Hiring case"]
 ```
 
-The dashboard, optimizer, PDF and tests all read from the same SQL files. Architecture diagram:
+The app, optimizer, PDF and tests all read from the same SQL files. Architecture diagram:
 [docs/diagrams/architecture.png](docs/diagrams/architecture.png).
 
 The current state is scored with the same value model as the plan, so the reported gain is like for like.
@@ -128,13 +201,13 @@ can't add ARR by overloading reps.
   PQLs routed are continuous.
 - **Objective:** projected Closed-Won ARR. Each worked opp is worth the pod win rate times median won ACV. A
   routed PQL earns the AE-owned Tier 1 expected value instead of the nurture value.
-- **Constraints:** headcount equals the budget; per-rep SLA cap; each pod keeps at least 60% of its current
-  headcount; only fully ramped reps can move; routed PQLs are capped at the capture share of each region's
-  queue; bookings are capped at 150% of quota; open pipeline and whitespace are finite.
+- **Constraints:** headcount equals the budget. A per-rep SLA cap (the deal cap in the app). Each pod keeps at
+  least 60% of its current headcount. Only fully ramped reps can move. Routed PQLs are capped at the capture share
+  of each region's queue. Bookings are capped at 150% of quota. Open pipeline and whitespace are finite.
 - **Ramp:** moved reps count at 60% productivity in their first quarter. Reps already ramping count at 50%.
 - **Ties:** a $1 penalty per move, so the solver prefers fewer moves when ARR is equal.
-- **Scenario runs** (`model/scenarios.py`): value of one more AE per pod; a sensitivity tornado over six
-  assumptions; a three-quarter re-score as moved reps ramp, with a 2,000-draw Monte Carlo range.
+- **Scenario runs** (`model/scenarios.py`): the value of one more AE per pod, a sensitivity tornado over six
+  assumptions and a three-quarter re-score as moved reps ramp, with a 2,000-draw Monte Carlo range.
 
 ### Optimizer vs simple rules
 
@@ -150,7 +223,7 @@ difference is how the moves were chosen. Lifts are projected quarterly ARR over 
 | Case (seed 42) | Optimizer | ARR-per-rep greedy | Coverage rule |
 |---|---:|---:|---:|
 | Default (moved reps at 60% this quarter) | 7.2% | 6.9% | 4.7% |
-| Moved reps fully ramped | 14.2% | 7.6% | 9.6% |
+| Solved with moved reps at full productivity | 14.2% | 7.6% | 9.6% |
 | Moved reps at 40% | 4.8% | 4.8% | 3.1% |
 | 4 extra hires | 12.2% | 9.6% | 9.6% |
 | Coverage floor at 40% | 9.0% | 6.9% | 6.3% |
@@ -192,18 +265,18 @@ AI-native AE slots left in the optimized plan, with precision above 30%. At defa
 
 ## What the model ignores
 
-The same list is in `MODEL_LIMITATIONS` in `model/scenarios.py` and on the dashboard.
+The same list is in `MODEL_LIMITATIONS` in `model/scenarios.py` and in the app.
 
-- **Pipeline:** each quarter is scored on the current open book, whitespace and PQL queue. New headcount
-  doesn't create pipeline beyond whitespace sourcing.
-- **Individual reps:** a moved rep is assumed to reach the new pod's average win rate once ramped. If the reps
-  who move are below average, the gain is overstated.
+- **Pipeline:** each quarter is scored on the current open book, whitespace and lead queue. New reps don't
+  create pipeline beyond sourcing whitespace.
+- **Individual reps:** a moved rep is assumed to reach the new pod's average win rate (trailing 365 days) once
+  ramped. If the reps who move are below average, the gain is overstated.
 - **Cost of moves:** recruiting cost, territory carve-up, account continuity and attrition risk from
   reassignment are outside the objective.
-- **Overloaded reps:** work beyond SLA is valued at half the pod win rate. The data doesn't show the real curve,
-  so the sensitivity panel varies it.
-- **Routing selection:** the AE-owned vs nurture gap among Tier 1 accounts may partly reflect which accounts AEs
-  chose. A routing holdout would settle it.
+- **Overloaded reps:** work past the deal cap is valued at half the pod win rate. The data doesn't show the real
+  curve, so the sensitivity analysis varies it.
+- **Routing selection:** the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts
+  reps chose. A routing holdout would settle it.
 - **Later quarters:** hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the
   chosen plan. Nothing is optimized across quarters.
 
@@ -215,7 +288,7 @@ columns. Segment names are hard-coded in a few places:
 - `01_activation_funnel.sql` uses Enterprise and AI_Native as the control group.
 - `02_pql_scoring.sql` scores only PLG_Self_Serve and AI_Native accounts.
 - The optimizer routes PQLs only to AI_Native pods.
-- The dashboard refers to segments by name.
+- The app refers to segments by name.
 
 ## Sample memo (synthetic company)
 
@@ -244,7 +317,7 @@ self-serve setup flow.
    move. Net of that control group the drop is 21 to 26.5 points every quarter. About 5,000 accounts missed
    Step 3 against the prior rate.
 2. **Lead routing:** Tier 1 PQLs close 2.4x faster at 2.8x the ACV of non-PQL accounts. 60% have no AE.
-   AE-owned Tier 1 converts at 60.5%; Tier 1 left in nurture converts at 29.9%.
+   AE-owned Tier 1 converts at 60.5%. Tier 1 left in nurture converts at 29.9%.
 3. **Territory capacity:** AI-native West (1.8x coverage) and Enterprise West (1.9x) are short of pipeline
    with win rates around 40%. Mid-Market East runs 5.8x coverage at 190% of rated opp capacity, with a 13% win
    rate and a 112-day average open-opp age.
@@ -257,7 +330,7 @@ self-serve setup flow.
 | Enforce SLA cap | -$0.75M |
 | Reallocate 7 AEs | +$1.14M |
 | Route 196 Tier 1 PQLs | +$0.90M |
-| **Optimized, Q+1** | **$19.16M (+$1.29M; P10 to P90 +$0.25M to +$2.45M)** |
+| **Optimized, Q+1** | **$19.16M (+$1.29M, P10 to P90 +$0.25M to +$2.45M)** |
 
 | Quarter | Moved-rep productivity | Incremental ARR | P10 to P90 | Simulations above current |
 |---------|-----------------------:|----------------:|-----------:|--------------------------:|
@@ -272,7 +345,7 @@ about $386K a quarter once ramped. Compare with fully loaded AE cost before appr
 
 - **Routed PQL conversion:** the largest sensitivity. If AEs convert routed Tier 1 accounts 20% worse than
   today's AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If AE-owned
-  conversion fell to about 40%, against 29.9% for self-serve, routing would add nothing and the plan would
+  conversion fell to about 39%, against 29.9% for self-serve, routing would add nothing and the plan would
   still gain $0.39M from the deal cap and the rep moves. Run routing as a randomized holdout for the first month.
 - **Ramp speed:** the Q+1 gain ranges from $0.86M (40% first-quarter productivity) to $1.89M (80%).
 - **Model scope:** see [What the model ignores](#what-the-model-ignores).
@@ -284,8 +357,9 @@ Details in [CHANGELOG.md](CHANGELOG.md).
 | Version | Changes |
 |---|---|
 | v1.0 | Synthetic warehouse with three planted problems, three SQL analyses, the reallocation MILP, Streamlit dashboard, tests and CI |
-| v2.0 | Noise, a year-end dip and a decoy signal in the data; staging and intermediate SQL layers; significance tests and diff-in-diff; A/B sizing; capacity-based routing cutoff; shadow prices, sensitivity and the three-quarter ramp plan; memo and PDF; ADR 0001 |
+| v2.0 | Noise, a year-end dip and a decoy signal in the data. Staging and intermediate SQL layers. Significance tests and diff-in-diff. A/B sizing. Capacity-based routing cutoff. Shadow prices, sensitivity and the three-quarter ramp plan. Memo and PDF. ADR 0001 |
 | v3.0 | Diagrams, a social preview image and a README organized around the four decisions |
+| v4.0 | The app rebuilt as a workbench, a company study on 40 regenerated companies, property checks, a revised shared-dip rule and a z-test for the API decoy |
 
 ## Reference
 
@@ -316,20 +390,24 @@ layers before running a mart, so every file runs on a fresh connection. Every ra
 | `02_pql_scoring.sql` | `tier_lift`, `threshold_curve`, `decoy_signal_check` | additive 0-100 score, `PERCENT_RANK`, cumulative precision / recall windows, stratified lift |
 | `03_rep_capacity_model.sql` | `rep_capacity`, `pod_capacity` | QTD remaining quota, trailing-365 win rate, opp load vs rated capacity, whitespace, status bands |
 
-### Dashboard
+### App
 
-- **Funnel and activation:** funnel, Step 3 by cohort, z-tests, diff-in-diff with the year-end dip marked,
-  test-length calculator.
-- **PQL leads and routing:** tier lift, precision and recall by cutoff, the rejected API signal, top 25
-  unassigned Tier 1 accounts.
-- **Territory capacity and optimizer:** coverage bands; sliders for headcount budget, SLA and PQL capture; ARR
-  bridge; moves; shadow prices; sensitivity; three-quarter phasing.
+The first tab is a workbench. It opens on a generated result for the current inputs, the nearest change that
+would flip it (the rep-owned conversion at which routing stops adding ARR, found by bisection in at most 12
+solves) and a Try this button. Five inputs sit beside the ARR bridge: the deal cap, the share of leads routed,
+rep-owned and self-serve conversion and moved-rep productivity. The rest are in All assumptions. Workbench inputs
+are saved in the page address, so a link reopens the same case. Below are the planted problems and decoys with the
+company study's counts, then how the model works, how it is checked and the choices built in.
 
-Each tab has a "Show the SQL" panel with its queries.
+The other tabs: **Lead routing** (the routable window, the cutoff against the plan's slots and the queue as a
+download), **Pods and moves** (the pod table with a reconciling self-serve row, moves, hiring, sensitivity and the
+three-quarter ramp), **Setup diagnosis** (the diff-in-diff, the z-tests and the test plan), **Model checks**
+(the company study, the two revised rules, the optimizer against simple rules and the rejected API signal) and
+**Method and SQL**.
 
 ### Tests
 
-`pytest -v` runs 40 tests covering:
+`pytest -v` runs 60 tests covering:
 
 - deterministic generation, schema and integrity
 - layer builds and every mart block
@@ -339,6 +417,10 @@ Each tab has a "Show the SQL" panel with its queries.
 - headcount conservation, ARR improvement and SLA compliance across a grid of budgets and SLAs
 - shadow prices, sensitivity bounds, phasing, the routing cutoff and experiment sizing
 - the optimizer against the coverage rule and the ARR-per-rep greedy
+- the evidence constants against docs/evidence/company_study.csv, three regenerated companies against their rows,
+  the range across Monte Carlo seeds and property checks on random plan settings
+- the generated result line, flip and Try this against the model, edge cases, voice rules and a headless run of
+  the app with Try this, Undo, Reset and the page address
 
 CI also runs `ruff check` and `ruff format --check`.
 
@@ -351,7 +433,7 @@ sales-capacity-territory-planning/
 ├── README.md
 ├── pyproject.toml                  ruff and pytest config
 ├── requirements.txt
-├── .github/workflows/ci.yml        ruff lint + format check; generator + pytest on 3.11 and 3.12
+├── .github/workflows/ci.yml        ruff lint and format check, generator and pytest on 3.11 and 3.12
 ├── data/
 │   └── generate_synthetic_gtm.py   seed-42 warehouse with planted problems, noise and a decoy
 ├── sql/
@@ -361,20 +443,30 @@ sales-capacity-territory-planning/
 │   ├── 02_pql_scoring.sql          PQL score, tier lift, routing split, threshold curve, decoy check
 │   └── 03_rep_capacity_model.sql   rep and pod coverage, win rate, load, whitespace, pod status
 ├── model/
-│   ├── __init__.py                 named-block SQL runner; builds staging and intermediate layers
+│   ├── __init__.py                 named-block SQL runner that builds staging and intermediate layers
 │   ├── benchmark.py                optimizer vs coverage rule, ARR-per-rep greedy and local search
 │   ├── capacity_optimizer.py       MILP: AE reallocation + PQL routing
+│   ├── checks.py                   company study, property checks and range stability
+│   ├── evidence.py                 figures the app quotes from the slower checks
+│   ├── narrative.py                generated result line, nearest flip and Try this
 │   ├── scenarios.py                shadow prices, sensitivity, 3-quarter phasing, routing cutoff
 │   └── stats.py                    p-values, MDE, experiment sizing
-├── dashboard.py                    Streamlit + Plotly dashboard
+├── dashboard.py                    Streamlit workbench app
+├── ui/                             theme, field registry and page-address state for the app
+├── static/                         Inter and Newsreader fonts with their licences
 ├── reports/
 │   ├── build_one_pager.py          renders the one-page PDF from model output
 │   └── qbr_one_pager.pdf
 ├── docs/
 │   ├── adr/0001-milp-vs-heuristic.md
+│   ├── evidence/company_study.csv  one row per regenerated company
+│   ├── evidence/null_study.csv     one row per company with nothing planted
 │   └── diagrams/                   system overview, architecture, social preview (SVG + PNG) and builder
 ├── CHANGELOG.md
-└── tests/test_sql_and_optimizer.py
+└── tests/
+    ├── test_sql_and_optimizer.py   warehouse, SQL marts, optimizer, scenarios and benchmark
+    ├── test_checks.py              evidence files against the code, company and null reruns, property checks
+    └── test_workbench.py           generated copy, flip, Try this, registry and a headless run of the app
 ```
 
 Author: Sebastian Quadrat. License: MIT.

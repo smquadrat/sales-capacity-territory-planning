@@ -179,8 +179,11 @@ ORDER BY segment, cohort_quarter_start;
 -- Difference-in-differences against a control group of the segments with no
 -- setup-path change (Enterprise and AI_Native, pooled). A dip that hits every
 -- segment in the same quarter (seasonality, traffic mix) cancels out. A break
--- in one segment shows up as a gap against the control. all_segment_dip flags quarters where every
--- segment declined QoQ and the average decline is at least 2 points.
+-- in one segment shows up as a gap against the control. all_segment_dip flags a dip the whole funnel
+-- shared: the control group's QoQ fall is significant (z <= -2.58, p < 0.01, the bar the decoy check
+-- uses), every other segment fell too and none fell 10 points or more beyond the control, the size at
+-- which the cliff alert fires. A break in one segment fails the last test, so it is never called
+-- seasonal. (v3 required every segment to fall by any amount, which cohort noise could defeat.)
 WITH rates AS (
     SELECT
         segment,
@@ -204,7 +207,9 @@ indexed AS (
 control_rates AS (
     SELECT
         cohort_quarter_start,
-        COUNT_IF(s3_sso_api_key) / NULLIF(COUNT_IF(s2_workspace), 0)          AS control_rate
+        COUNT_IF(s3_sso_api_key) / NULLIF(COUNT_IF(s2_workspace), 0)          AS control_rate,
+        COUNT_IF(s3_sso_api_key)                                              AS x,
+        COUNT_IF(s2_workspace)                                                AS n
     FROM funnel_base
     WHERE segment IN ('Enterprise', 'AI_Native')
     GROUP BY cohort_quarter_start
@@ -212,16 +217,29 @@ control_rates AS (
 control AS (
     SELECT
         cohort_quarter_start,
-        control_rate - FIRST_VALUE(control_rate) OVER (ORDER BY cohort_quarter_start) AS control_change
+        control_rate - FIRST_VALUE(control_rate) OVER (ORDER BY cohort_quarter_start) AS control_change,
+        control_rate - LAG(control_rate) OVER (ORDER BY cohort_quarter_start)         AS control_qoq,
+        (control_rate - LAG(control_rate) OVER (ORDER BY cohort_quarter_start))
+        / NULLIF(SQRT(
+            ((x + LAG(x) OVER (ORDER BY cohort_quarter_start)) / NULLIF(n + LAG(n) OVER (ORDER BY cohort_quarter_start), 0))
+            * (1 - (x + LAG(x) OVER (ORDER BY cohort_quarter_start))
+                / NULLIF(n + LAG(n) OVER (ORDER BY cohort_quarter_start), 0))
+            * (1.0 / NULLIF(n, 0) + 1.0 / NULLIF(LAG(n) OVER (ORDER BY cohort_quarter_start), 0))
+        ), 0)                                                                 AS control_qoq_z
     FROM control_rates
 ),
 quarter_flags AS (
     SELECT
-        cohort_quarter_start,
-        BOOL_AND(qoq_delta < 0) AND AVG(qoq_delta) <= -0.02                   AS all_segment_dip
-    FROM indexed
-    WHERE qoq_delta IS NOT NULL
-    GROUP BY cohort_quarter_start
+        i.cohort_quarter_start,
+        ANY_VALUE(c.control_qoq_z) <= -2.58
+            AND BOOL_AND(i.qoq_delta < 0) FILTER (WHERE i.segment NOT IN ('Enterprise', 'AI_Native'))
+            AND MIN(i.qoq_delta - c.control_qoq) FILTER (
+                WHERE i.segment NOT IN ('Enterprise', 'AI_Native')
+            ) > -0.10                                                         AS all_segment_dip
+    FROM indexed AS i
+    JOIN control AS c USING (cohort_quarter_start)
+    WHERE i.qoq_delta IS NOT NULL
+    GROUP BY i.cohort_quarter_start
 )
 SELECT
     i.segment,

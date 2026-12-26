@@ -1,11 +1,10 @@
-"""Sales Capacity & Territory Planning: QBR dashboard on the synthetic company.
+"""Sales capacity and territory planning: a workbench for testing the capacity plan.
 
 Run locally:
     streamlit run dashboard.py
 
-The app builds data/gtm.duckdb on first start if it is missing and runs the
-SQL files in sql/ directly against DuckDB. It re-solves the capacity optimizer
-when the sliders in the third tab move.
+The app builds data/gtm.duckdb on first start if it is missing, runs the SQL files in
+sql/ against it and re-solves the capacity optimizer when an input changes.
 """
 
 from __future__ import annotations
@@ -13,13 +12,31 @@ from __future__ import annotations
 import importlib.util
 import threading
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from model import DB_PATH, REPO_ROOT, SQL_DIR, connect, run_sql_file
-from model.capacity_optimizer import OptimizerSettings, load_inputs, optimize
+from model.benchmark import benchmark
+from model.capacity_optimizer import OptimizerInputs, load_inputs, optimize
+from model.evidence import COMPANY_EVIDENCE as CE
+from model.evidence import NULL_EVIDENCE as NE
+from model.evidence import PROPERTY_EVIDENCE as PE
+from model.evidence import RANGE_EVIDENCE as RE
+from model.narrative import (
+    QUARTER,
+    bridge_thousands,
+    flip_line,
+    money,
+    money_range,
+    pct,
+    plan_numbers,
+    result_line,
+    routing_flip,
+    try_this,
+)
 from model.scenarios import (
     MODEL_LIMITATIONS,
     choose_routing_cutoff,
@@ -29,74 +46,70 @@ from model.scenarios import (
     shadow_prices,
 )
 from model.stats import design_experiment, two_sided_p, weeks_to_detect
+from ui import theme as T
+from ui.sales_fields import BY_KEY, FIELDS, defaults, settings_and_inputs
+from ui.state import current, load_values, render, share_url
 
-# ---------------------------------------------------------------------------
-# Palette and chart defaults: navy / slate / muted gray, one accent for risk.
-# ---------------------------------------------------------------------------
-NAVY = "#1F3A5F"
-SLATE = "#4A7BA6"
-GRAY = "#8A96A3"
-LIGHT_GRAY = "#D5DBE1"
-RISK = "#B5523B"
-INK = "#1E2933"
-MUTED_INK = "#5B6875"
-SEGMENT_COLORS = {
-    "Enterprise": NAVY,
-    "AI_Native": SLATE,
-    "Mid_Market": RISK,
-    "PLG_Self_Serve": GRAY,
-}
-STATUS_COLORS = {"STARVED": SLATE, "BALANCED": GRAY, "OVER_ALLOCATED": RISK}
-
+APP_NAME = "Sales capacity and territory planning"
+SITE = "https://sebastianquadrat.com"
+REPO = "https://github.com/smquadrat/sales-capacity-territory-planning"
+LINKS = [
+    ("Model page", f"{SITE}/work/#territory"),
+    ("Essay", f"{SITE}/writing/ai-shows-where-sales-time-changes-the-outcome/"),
+    ("Code on GitHub", REPO),
+    ("Deal review", "https://inference-cost-pricing.streamlit.app/?ref=sales-app"),
+    ("Unit pricing", "https://unit-pricing-model.streamlit.app/?ref=sales-app"),
+]
 GENERATOR_PATH = REPO_ROOT / "data" / "generate_synthetic_gtm.py"
+TREATED = ["PLG_Self_Serve", "Mid_Market"]
+SEG_LABEL = {"PLG_Self_Serve": "PLG", "Mid_Market": "Mid-Market", "Enterprise": "Enterprise", "AI_Native": "AI-native"}
+SENS_LABEL = {
+    "Pod win rates": "Pod win rates",
+    "Won ACV": "Deal size",
+    "AE-owned Tier 1 conversion": "Rep-owned conversion",
+    "Transfer ramp (qtr 1 productivity)": "Moved-rep productivity",
+    "Overflow win-rate decay": "Win rate past the cap",
+    "Whitespace qualification rate": "Whitespace that qualifies",
+}
+CASE_LABEL = {
+    "Default (moved reps at 60% this quarter)": "As set (moved reps at 60% in Q3 2026)",
+    "Moved reps fully ramped": "Solved with moved reps at full productivity",
+    "4 extra hires": "Four extra hires",
+    "Coverage floor at 40%": "Pod floor at 40%",
+    "SLA cap of 18 opps per rep": "Deal cap of 18 per rep",
+}
+STATUS_LABEL = {
+    "STARVED": "Short of pipeline",
+    "BALANCED": "Balanced",
+    "OVER_ALLOCATED": "Overloaded, low yield",
+    "QUOTA_MET": "Quota already met",
+}
 
-st.set_page_config(page_title="Sales Capacity & Territory Planning", layout="wide")
-
-
-def style(fig: go.Figure, height: int = 360, title: str | None = None) -> go.Figure:
-    fig.update_layout(
-        template="plotly_white",
-        height=height,
-        title=dict(text=title, x=0, font=dict(size=15, color=INK)) if title else None,
-        font=dict(family="Inter, Helvetica, Arial, sans-serif", size=12, color=INK),
-        margin=dict(l=10, r=10, t=80 if title else 30, b=10),
-        paper_bgcolor="white",
-        plot_bgcolor="white",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, title=None),
-        hoverlabel=dict(bgcolor="white", font_color=INK, bordercolor=LIGHT_GRAY),
-    )
-    fig.update_xaxes(showgrid=False, linecolor=LIGHT_GRAY, tickfont=dict(color=MUTED_INK))
-    fig.update_yaxes(gridcolor="#EEF1F4", zeroline=False, linecolor=LIGHT_GRAY, tickfont=dict(color=MUTED_INK))
-    return fig
-
-
-def usd(x: float, digits: int = 1) -> str:
-    sign = "-" if x < 0 else ""
-    x = abs(x)
-    if x >= 1e6:
-        return f"{sign}${x / 1e6:.{digits}f}M"
-    if x >= 1e3:
-        return f"{sign}${x / 1e3:.0f}K"
-    return f"{sign}${x:,.0f}"
+st.set_page_config(page_title=APP_NAME, layout="wide")
+st.html(T.CSS)
 
 
-def pct(x: float, digits: int = 1) -> str:
-    return f"{x * 100:.{digits}f}%"
+def pod_label(pod: str) -> str:
+    seg, region = pod.split(" / ")
+    return f"{SEG_LABEL.get(seg, seg)} {region}"
 
 
-def fmt_table(df: pd.DataFrame, usd_cols=(), pct_cols=()) -> pd.DataFrame:
-    """Display copy with full-precision $ and % strings."""
-    out = df.copy()
-    for c in usd_cols:
-        out[c] = out[c].map(lambda v: "" if pd.isna(v) else f"{'-' if v < 0 else ''}${abs(v):,.0f}")
-    for c in pct_cols:
-        out[c] = out[c].map(lambda v: "" if pd.isna(v) else f"{v * 100:.1f}%")
-    return out
+def shown(key: str, v: float) -> str:
+    """A value as its input box shows it, so the dialog and notes never show hidden digits."""
+    f = BY_KEY[key]
+    return f"{int(v)}" if f.kind == "int" else (f.fmt or "%.2f") % v
 
 
-# ---------------------------------------------------------------------------
-# Data access
-# ---------------------------------------------------------------------------
+def show_table(df: pd.DataFrame) -> None:
+    """A table on wide screens and one card per row on phones, so nothing clips at 390 px."""
+    flat = df.reset_index()
+    rows = [{str(k): str(v) for k, v in r.items()} for r in flat.to_dict("records")]
+    st.html(T.table_and_cards(rows, [str(c) for c in flat.columns[1:]]))
+
+
+# --------------------------------------------------------------------------
+# Data and model, cached on their inputs
+# --------------------------------------------------------------------------
 
 
 @st.cache_resource
@@ -112,7 +125,7 @@ def ensure_warehouse() -> Path:
                 spec = importlib.util.spec_from_file_location("generate_synthetic_gtm", GENERATOR_PATH)
                 generator = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(generator)
-                with st.spinner("Building synthetic warehouse (first run, about 5 seconds)..."):
+                with st.spinner("Building the synthetic company (first visit, a few seconds)"):
                     generator.generate(DB_PATH)
     return Path(DB_PATH)
 
@@ -126,13 +139,8 @@ def query_file(filename: str) -> dict[str, pd.DataFrame]:
         con.close()
 
 
-@st.cache_data(show_spinner=False)
-def sql_text(filename: str) -> str:
-    return (SQL_DIR / filename).read_text()
-
-
 @st.cache_resource(show_spinner=False)
-def optimizer_inputs():
+def measured_inputs() -> OptimizerInputs:
     con = connect(ensure_warehouse())
     try:
         return load_inputs(con)
@@ -140,819 +148,941 @@ def optimizer_inputs():
         con.close()
 
 
-@st.cache_data(show_spinner=False)
-def run_optimizer(headcount: int, sla: int, capture: float):
-    result = optimize(
-        optimizer_inputs(),
-        OptimizerSettings(total_ae_headcount=headcount, max_opps_per_rep=sla, pql_capture=capture),
-    )
-    return result
+def _model(key: tuple, hires: int = 0) -> tuple:
+    return settings_and_inputs(dict(key), measured_inputs(), extra_hires=hires)
+
+
+@st.cache_data(show_spinner=False, max_entries=256)
+def cached_plan(key: tuple, hires: int = 0):  # noqa: ANN201
+    s, i = _model(key, hires)
+    r = optimize(i, s)
+    return r, phased_plan(i, s, r)
+
+
+@st.cache_data(show_spinner=False, max_entries=256)
+def cached_flip(key: tuple):  # noqa: ANN201
+    s, i = _model(key)
+    return routing_flip(i, s)
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def cached_support(key: tuple):  # noqa: ANN201
+    s, i = _model(key)
+    r = optimize(i, s)
+    return shadow_prices(i, s, r), sensitivity(i, s), pql_routing_capacity(r)
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def cached_hiring(key: tuple) -> pd.DataFrame:
+    rows = []
+    for k in range(0, 7):
+        s, i = _model(key, k)
+        r = optimize(i, s)
+        rows.append(dict(hires=k, gain=r.incremental_arr, plan=r.optimized.arr))
+    return pd.DataFrame(rows)
 
 
 @st.cache_data(show_spinner=False)
-def run_decision_support(headcount: int, sla: int, capture: float):
-    settings = OptimizerSettings(total_ae_headcount=headcount, max_opps_per_rep=sla, pql_capture=capture)
-    inputs = optimizer_inputs()
-    result = run_optimizer(headcount, sla, capture)
-    return (
-        shadow_prices(inputs, settings, result),
-        sensitivity(inputs, settings),
-        phased_plan(inputs, settings, result),
-        pql_routing_capacity(result),
-    )
+def cached_benchmark() -> pd.DataFrame:
+    return benchmark(measured_inputs())
 
 
-def inspect_sql(filename: str) -> None:
-    with st.expander("Show the SQL"):
-        st.caption(f"sql/{filename}, executed directly against data/gtm.duckdb")
-        st.code(sql_text(filename), language="sql")
+# --------------------------------------------------------------------------
+# Callbacks: every programmatic change runs here, before widgets are drawn
+# --------------------------------------------------------------------------
 
 
-# ---------------------------------------------------------------------------
-# Header
-# ---------------------------------------------------------------------------
+def on_reset() -> None:
+    st.session_state.pop("undo", None)
+    load_values(FIELDS, defaults(measured_inputs()))
+
+
+def on_try(key: str, value: float, old: float) -> None:
+    st.session_state["undo"] = (key, old)
+    load_values([BY_KEY[key]], {key: value})
+
+
+def on_undo() -> None:
+    key, old = st.session_state.pop("undo")
+    load_values([BY_KEY[key]], {key: old})
+
+
+# --------------------------------------------------------------------------
+# Page
+# --------------------------------------------------------------------------
+
 ensure_warehouse()
-st.title("Sales Capacity & Territory Planning")
-st.caption(
-    "Quarterly business review on a synthetic B2B SaaS / AI warehouse: 50,000 accounts, "
-    "six quarters (2025-Q1 to 2026-Q2, snapshot 2026-05-15). All data is generated."
-)
-st.caption(
-    "By Sebastian Quadrat · "
-    "[Source on GitHub](https://github.com/smquadrat/sales-capacity-territory-planning) · "
-    "[The essay this model supports](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)"
-)
+inputs0 = measured_inputs()
+dflt = defaults(inputs0)
+st.html(T.header(APP_NAME, LINKS))
+tabs = st.tabs(["Plan", "Lead routing", "Pods and moves", "Setup diagnosis", "Model checks", "Method and SQL"])
 
-tab1, tab2, tab3 = st.tabs(
-    [
-        "Funnel and activation",
-        "PQL leads and routing",
-        "Territory capacity and optimizer",
-    ]
-)
+with tabs[0]:
+    st.html(
+        T.title(
+            APP_NAME,
+            f"For a sales leader deciding where a fixed team of {inputs0.current_headcount} reps should work in "
+            f"{QUARTER} and which leads to route to them.",
+        )
+    )
+    result_area = st.container()
+    left, right = st.columns([1, 2], gap="medium")
 
-# ---------------------------------------------------------------------------
-# Tab 1: Funnel and activation
-# ---------------------------------------------------------------------------
-with tab1:
-    f = query_file("01_activation_funnel.sql")
-    matrix, totals, qoq = f["funnel_matrix"], f["funnel_stage_totals"], f["step3_qoq"]
+    with left, st.container(border=True):
+        values: dict[str, Any] = {}
+        for group, tag in (
+            ("Plan limits", "policy"),
+            ("Tier 1 conversion", "measured, adjustable"),
+            ("Ramp", "assumption"),
+        ):
+            st.html(T.group_label(group, tag))
+            fs = [f for f in FIELDS if f.where == "bench" and f.group == group]
+            for j in range(0, len(fs), 2):
+                cols = st.columns(2)
+                for col, f in zip(cols, fs[j : j + 2], strict=False):
+                    values[f.key] = render(f, dflt, col)
+            if group == "Tier 1 conversion":
+                gap_slot = st.empty()
+        bt1, bt2 = st.columns(2)
+        open_dialog = bt1.button("All assumptions", width="stretch")
+        bt2.button("Reset", on_click=on_reset, width="stretch")
 
-    affected = ["PLG_Self_Serve", "Mid_Market"]
-    cliffs = qoq[qoq["is_step3_cliff"]]
-    cliff_q = cliffs["cohort_quarter"].mode().iat[0] if not cliffs.empty else None
+    for f in FIELDS:
+        if f.key not in values:
+            values[f.key] = current(f, dflt)
+    key = tuple(sorted(values.items()))
+    try:
+        res, phased = cached_plan(key)
+    except RuntimeError as exc:
+        st.error(f"The optimizer found no plan for these inputs ({exc}). Reset puts the defaults back.")
+        st.stop()
+    settings, inputs = _model(key)
+    n = plan_numbers(res, phased)
+    line = result_line(n)
+    flip = cached_flip(key)
+    flip_text = flip_line(flip, settings.pql_capture, inputs.tier1_ae_conversion)
+    stress = try_this(flip, settings.transfer_ramp)
+
+    gap = values["ae"] - values["ss"]
+    gap_slot.html(
+        T.derived(
+            f"Gap: {gap:+.1f} points. Deal size ${inputs.tier1_ae_median_acv / 1e3:.1f}K with a rep, "
+            f"${inputs.tier1_self_serve_median_acv / 1e3:.1f}K without."
+        )
+    )
+
+    with right:
+        bridge = bridge_thousands(res)
+        st.html(
+            T.chart_title(
+                f"Projected new ARR, {QUARTER}, from today’s allocation to the plan",
+                "In thousands. Each step re-solves the plan with one more lever, so the steps sum to the change.",
+            )
+        )
+        measures = ["absolute", "relative", "relative", "relative", "total"]
+        labels = [b[0] for b in bridge]
+        vals = [b[1] for b in bridge]
+        text = [f"${vals[0]:,}K"] + [f"{'+' if v >= 0 else '−'}${abs(v):,}K" for v in vals[1:4]] + [f"${vals[4]:,}K"]
+        fig = go.Figure(
+            go.Waterfall(
+                x=labels,
+                y=vals,
+                measure=measures,
+                text=text,
+                textposition="outside",
+                textfont=dict(color=T.INK),
+                connector=dict(line=dict(color=T.RULE, width=1)),
+                increasing=dict(marker=dict(color=T.GREY)),
+                decreasing=dict(marker=dict(color=T.LIGHT)),
+                totals=dict(marker=dict(color=T.MUTED)),
+                hovertemplate="%{x}: %{y:$,.0f}K<extra></extra>",
+                cliponaxis=False,
+            )
+        )
+        lo = min(vals[0], vals[4], vals[0] + vals[1]) * 0.94
+        hi = max(vals[0], vals[4], vals[0] + vals[1] + max(vals[2], 0)) * 1.025
+        T.base_layout(fig, height=250, showlegend=False)
+        fig.update_layout(margin=dict(l=10, r=10, t=24, b=10))
+        fig.update_yaxes(range=[lo, hi], tickprefix="$", ticksuffix="K", tickformat=",", showgrid=True)
+        # The axis starts well above zero, so mark the break.
+        fig.add_annotation(
+            xref="paper",
+            yref="paper",
+            x=0,
+            y=0,
+            text="≈",
+            showarrow=False,
+            xshift=-18,
+            font=dict(color=T.MUTED, size=16),
+        )
+        st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
+        with st.expander("Show as table"):
+            show_table(pd.DataFrame({"Step": labels, "Thousands": text}).set_index("Step"))
+
+    settings_line = (
+        f"Deal cap {values['sla']} per rep · {values['capture']:.0f}% of routable leads · "
+        f"moved reps at {values['ramp']:.0f}% · headcount fixed at {n.headcount}"
+    )
+    with result_area:
+        st.html(
+            T.result_block(
+                line.chip, line.tone, line.sentence, flip_text, settings_line, "", f"{QUARTER} · {n.headcount} reps"
+            )
+        )
+        undo = st.session_state.get("undo")
+        trying = undo is not None and values.get(undo[0]) != undo[1]
+        if trying:
+            u1, u2 = st.columns([4, 1], vertical_alignment="center")
+            k, old = undo
+            before, _ = cached_plan(tuple(sorted({**values, k: old}.items())))
+            nb = plan_numbers(before)
+            direction = "rises" if n.gain >= 0 else "falls"
+            moves_note = (
+                f" Reps moved: {nb.reps_moved} before, {n.reps_moved} now." if nb.reps_moved != n.reps_moved else ""
+            )
+            u1.html(
+                T.note(
+                    f"{BY_KEY[k].label} changed from {shown(k, old)} to {shown(k, values[k])} for this test. "
+                    f"Projected new ARR now {direction} {money(abs(n.gain))} over today, against "
+                    f"{money(nb.gain, signed=True)} before.{moves_note} Undo or Reset puts it back."
+                )
+            )
+            u2.button("Undo", on_click=on_undo, type="tertiary")
+        else:
+            t1, t2 = st.columns([1, 2.4], vertical_alignment="center")
+            t1.button(
+                stress.label,
+                on_click=on_try,
+                args=(stress.field, stress.value, values[stress.field]),
+                help=stress.explains,
+                type="tertiary",
+            )
+        evidence = T.note_with_detail(
+            f"Checked on {CE['companies']:.0f} regenerated companies and {PE['cases']:.0f} random plan settings.",
+            "The Model checks tab has the audit.",
+        )
+        (st if trying else t2).html(evidence)
+        rng = f"P10 to P90 {money_range(n.p10, n.p90)}" if n.p10 is not None else ""
+        donors = res.pod_plan.loc[res.pod_plan["shift"] < 0, "segment_focus"].map(SEG_LABEL).unique().tolist()
+        moved_from = (
+            f"of {n.headcount}, out of {' and '.join(donors)}"
+            if n.reps_moved and donors
+            else f"of {n.headcount}, headcount fixed"
+        )
+        st.html(
+            T.kpi_grid(
+                [
+                    (f"Projected new ARR, {QUARTER}", money(n.plan), f"from {money(n.current)} today", False),
+                    ("Gain", money(n.gain, signed=True), rng, n.gain < -0.5),
+                    ("Reps moved", f"{n.reps_moved}", moved_from, False),
+                    ("Leads routed", f"{n.routed}", f"of {n.routable} routable Tier 1 leads", False),
+                ]
+            )
+        )
+
+    # Planted problems and decoys: what the generator put in and what the analysis reports.
+    fq = query_file("01_activation_funnel.sql")
+    pq = query_file("02_pql_scoring.sql")
+    cq = query_file("03_rep_capacity_model.sql")
+    qoq, did = fq["step3_qoq"], fq["step3_did"]
+    aff = qoq[qoq["segment"].isin(TREATED)]
     first_q = qoq["cohort_quarter"].min()
-    aff = qoq[qoq["segment"].isin(affected)]
     pre = aff[aff["cohort_quarter"] == first_q]
     post = aff[aff["cohort_quarter"] > first_q]
     pre_rate = pre["sso_or_api_key"].sum() / pre["workspace_created"].sum()
     post_rate = post["sso_or_api_key"].sum() / post["workspace_created"].sum()
-    lost_accounts = (pre_rate - post_rate) * post["workspace_created"].sum()
-    ent = qoq[qoq["segment"] == "Enterprise"]
-    ent_rate = ent["sso_or_api_key"].sum() / ent["workspace_created"].sum()
-    all_seg = totals[totals["segment"] == "All Segments"].set_index("step_name")["accounts"]
-
-    k = st.columns(4)
-    k[0].metric("Signups (cohorts 30+ days old)", f"{int(all_seg.iloc[0]):,}")
-    k[1].metric("Signup to paid", pct(all_seg.iloc[-1] / all_seg.iloc[0]))
-    k[2].metric(
-        "Step 2 to 3, PLG + Mid-Market",
-        pct(post_rate),
-        f"{(post_rate - pre_rate) * 100:+.1f} pts vs {first_q}",
-        delta_color="normal",
-    )
-    k[3].metric("Accounts lost at Step 3 since cliff", f"{lost_accounts:,.0f}")
-
-    c1, c2 = st.columns([1, 1.3])
-    with c1:
-        seg_choice = st.selectbox(
-            "Segment",
-            ["All Segments", "PLG_Self_Serve", "AI_Native", "Mid_Market", "Enterprise"],
-            key="funnel_segment",
-        )
-        t = totals[totals["segment"] == seg_choice]
-        fig = go.Figure(
-            go.Funnel(
-                y=t["step_name"],
-                x=t["accounts"],
-                textinfo="value+percent initial",
-                texttemplate="%{value:,.0f}  (%{percentInitial:.1%})",
-                marker=dict(color=[NAVY, NAVY, RISK, SLATE, SLATE]),
-                connector=dict(fillcolor="#EEF1F4", line=dict(color=LIGHT_GRAY, width=1)),
-                hovertemplate="%{y}<br>%{x:,.0f} accounts<br>%{percentPrevious:.1%} of prior step<extra></extra>",
-            )
-        )
-        st.plotly_chart(style(fig, 380, f"Activation funnel: {seg_choice}"), width="stretch")
-
-    with c2:
-        fig = go.Figure()
-        for seg in ["Enterprise", "AI_Native", "Mid_Market", "PLG_Self_Serve"]:
-            d = qoq[qoq["segment"] == seg]
-            fig.add_trace(
-                go.Scatter(
-                    x=d["cohort_quarter"],
-                    y=d["step3_rate"],
-                    name=seg,
-                    mode="lines+markers",
-                    line=dict(color=SEGMENT_COLORS[seg], width=2),
-                    marker=dict(size=8),
-                    customdata=d["qoq_delta_pp"],
-                    hovertemplate=f"{seg}<br>%{{x}}: %{{y:.1%}}<br>QoQ %{{customdata:+.1f}} pts<extra></extra>",
-                )
-            )
-        if cliff_q:
-            fig.add_vline(x=cliff_q, line=dict(color=MUTED_INK, width=1, dash="dot"))
-            fig.add_annotation(
-                x=cliff_q,
-                y=0.70,
-                text=f"Step 3 cliff, {cliff_q}",
-                showarrow=False,
-                xanchor="left",
-                xshift=6,
-                font=dict(color=MUTED_INK, size=11),
-            )
-        fig.update_yaxes(tickformat=".0%", range=[0.3, 0.75])
-        st.plotly_chart(
-            style(fig, 420, "Step 2 to Step 3 conversion by signup cohort (workspace to SSO / API key)"),
-            width="stretch",
-        )
-
-    st.subheader("Diagnosis")
-    st.markdown(
-        f"""
-- **Where:** the leak sits between `02_workspace_created` and `03_sso_or_api_key_configured`.
-  Signup to workspace and SSO / API key to production traffic hold within a few points across cohorts.
-- **When:** the drop starts with the **{cliff_q}** cohort. PLG_Self_Serve and Mid_Market fall from
-  **{pct(pre_rate)}** to **{pct(post_rate)}**, a {abs(post_rate - pre_rate) * 100:.0f}-point decline that has not recovered.
-- **Who is unaffected:** Enterprise holds at **{pct(ent_rate)}** and AI_Native is flat, so the cause is
-  specific to the self-serve setup path, not demand.
-- **Cost:** about **{lost_accounts:,.0f}** accounts that would have configured SSO or an API key at the
-  prior rate did not. Next step: audit the post-workspace setup flow shipped in {cliff_q}
-  (SSO and API-key configuration UX, docs and onboarding email cadence).
-"""
-    )
-    st.subheader("Is the drop real? Significance, control group and seasonality")
-    sig, did = f["step3_significance"], f["step3_did"]
-    c1, c2 = st.columns([1, 1.3])
-    with c1:
-        tests = sig[sig["cohort_quarter"] == cliff_q].copy() if cliff_q else sig.head(0)
-        tests["p_value"] = tests["z_score"].map(two_sided_p)
-        tests["result"] = [
-            ("Significant drop" if z < 0 else "Significant rise") if pv < 0.05 else "Not significant"
-            for z, pv in zip(tests["z_score"], tests["p_value"], strict=False)
-        ]
-        tests["p_value"] = tests["p_value"].map(lambda p: "< 0.0001" if p < 1e-4 else f"{p:.3f}")
-        st.markdown(f"**Two-proportion z-test, {cliff_q} vs prior cohort**")
-        st.dataframe(
-            fmt_table(tests, pct_cols=["prior_step3_rate", "step3_rate"])[
-                ["segment", "prior_step3_rate", "step3_rate", "workspace_created", "z_score", "p_value", "result"]
-            ],
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "segment": "Segment",
-                "prior_step3_rate": "Prior rate",
-                "step3_rate": "Rate",
-                "workspace_created": "n",
-                "z_score": "z",
-                "p_value": "p",
-                "result": "Result",
-            },
-        )
-        dip_q = sorted(set(did.loc[did["all_segment_dip"], "cohort_quarter"]))
-        st.markdown(
-            f"""
-Only PLG and Mid-Market show a significant drop. Control segments move a few points either way from
-quarter to quarter, which is ordinary cohort noise at these sample sizes.
-
-**Control group.** Enterprise and AI_Native did not get the setup-path change, so they serve as the
-control. The difference-in-differences effect for PLG and Mid-Market holds at roughly
-**{did[did["segment"].isin(affected) & (did["cohort_quarter"] >= (cliff_q or ""))]["did_effect_pp"].mean():.0f} points**
-in every quarter since {cliff_q}.
-
-**Seasonality.** {", ".join(dip_q) if dip_q else "No quarter"} shows a dip in every segment at once (year-end
-evaluation traffic). Because it hits the control too, the diff-in-diff nets it out and the cliff
-detector does not flag it.
-"""
-        )
-    with c2:
-        fig = go.Figure()
-        for seg in ["Mid_Market", "PLG_Self_Serve", "AI_Native"]:
-            d = did[did["segment"] == seg]
-            fig.add_trace(
-                go.Scatter(
-                    x=d["cohort_quarter"],
-                    y=d["did_effect_pp"],
-                    name=seg,
-                    mode="lines+markers",
-                    line=dict(color=SEGMENT_COLORS[seg], width=2),
-                    marker=dict(size=8),
-                    hovertemplate=f"{seg}<br>%{{x}}: %{{y:+.1f}} pts vs control<extra></extra>",
-                )
-            )
-        for q in dip_q:
-            fig.add_vrect(x0=q, x1=q, line=dict(color=LIGHT_GRAY, width=12), opacity=0.5)
-            fig.add_annotation(x=q, y=4, text="all-segment dip", showarrow=False, font=dict(color=MUTED_INK, size=11))
-        fig.add_hline(y=0, line=dict(color=MUTED_INK, width=1))
-        fig.update_yaxes(ticksuffix=" pts", range=[-32, 8])
-        st.plotly_chart(
-            style(fig, 360, "Step 3 change vs 2025-Q1, net of control (diff-in-diff, pts)"), width="stretch"
-        )
-
-    st.subheader("Hypothesis and test plan")
-    post_cohorts = matrix[matrix["segment"].isin(affected) & (matrix["cohort_quarter"] > (cliff_q or ""))]
-    full_q = post_cohorts[post_cohorts["cohort_quarter_start"] < post_cohorts["cohort_quarter_start"].max()]
-    weekly = full_q.groupby("cohort_quarter")["workspace_created"].sum().median() / 13
-    c1, c2 = st.columns([1.3, 1])
-    with c1:
-        st.markdown(
-            f"""
-**Hypothesis.** A change to the self-serve SSO / API-key setup step in {cliff_q} added friction for accounts
-without a sales-assisted onboarding path. Enterprise (assisted) and AI_Native (API-first, setup in docs) were
-unaffected, which fits a UI or flow change rather than a demand shift.
-
-**Test.** Restore the prior setup flow for a random 50% of new PLG and Mid-Market workspaces.
-Primary metric: Step 2 to Step 3 conversion within 14 days of workspace creation. Guardrail: Step 4
-(production traffic) rate. Decision rule: ship the winning arm if the two-sided test clears alpha = 0.05.
-"""
-        )
-    with c2:
-        weeks = st.slider("Test length (weeks)", 2, 8, 4, 1, key="exp_weeks")
-        design = design_experiment(post_rate, weekly, weeks=weeks)
-        need = weeks_to_detect(post_rate, 0.05, weekly)
-        e = st.columns(3)
-        e[0].metric("Workspaces / week", f"{weekly:,.0f}")
-        e[1].metric("MDE (abs)", f"{design.mde_abs * 100:.1f} pts")
-        e[2].metric("Weeks for 5-pt lift", f"{need}")
-        st.caption(
-            f"Baseline {pct(post_rate)}, 50/50 split, alpha 0.05, power 0.80, {design.n_per_arm:,.0f} workspaces per arm. "
-            f"Restoring the prior rate would be a {(pre_rate - post_rate) * 100:.0f}-point lift, far above the MDE."
-        )
-
-    with st.expander("Cohort conversion matrix"):
-        show = matrix.drop(columns=["cohort_quarter_start"])
-        show = fmt_table(show, pct_cols=[c for c in show.columns if c.startswith("conv_")])
-        st.dataframe(
-            show,
-            hide_index=True,
-            width="stretch",
-        )
-    inspect_sql("01_activation_funnel.sql")
-
-# ---------------------------------------------------------------------------
-# Tab 2: PQL velocity and leakage
-# ---------------------------------------------------------------------------
-with tab2:
-    p = query_file("02_pql_scoring.sql")
-    lift, split, queue, by_region = (
-        p["tier_lift"],
-        p["tier1_routing_split"],
-        p["unassigned_tier1_queue"],
-        p["unassigned_tier1_by_region"],
-    )
-    t1 = lift.set_index("pql_tier").loc["Tier 1"]
-    split_i = split.set_index("ownership")
-    owned = split_i.loc["AE-owned"]
-    nurture = split_i.loc["Unassigned (self-serve nurture)"]
-    gap_per_account = (
-        owned["conversion_rate"] * owned["median_acv_usd"] - nurture["conversion_rate"] * nurture["median_acv_usd"]
-    )
-
-    k = st.columns(4)
-    k[0].metric("Tier 1 AI PQLs", f"{int(t1['accounts']):,}")
-    k[1].metric("Tier 1 with no AE owner", pct(t1["unassigned_share"], 0))
-    k[2].metric("Tier 1 ACV vs non-PQL", f"{t1['acv_lift_vs_non_pql']:.1f}x")
-    k[3].metric("Tier 1 speed to close vs non-PQL", f"{t1['velocity_lift_vs_non_pql']:.1f}x")
-
-    tier_colors = [NAVY, GRAY, LIGHT_GRAY]
-    cols = st.columns(3)
-    specs = [
-        ("conversion_rate", "Conversion to paid", ".0%", "%{y:.1%}"),
-        ("median_acv_usd", "Median won ACV", "$,.0f", "$%{y:,.0f}"),
-        ("median_days_to_close", "Median days to close", ",.0f", "%{y:.0f} days"),
-    ]
-    for col, (field, label, fmt, hover) in zip(cols, specs, strict=False):
-        fig = go.Figure(
-            go.Bar(
-                x=lift["pql_tier"],
-                y=lift[field],
-                marker=dict(color=tier_colors, line=dict(color="white", width=2)),
-                text=lift[field],
-                texttemplate=hover.replace("%{y", "%{text"),
-                textposition="outside",
-                cliponaxis=False,
-                hovertemplate=f"%{{x}}<br>{label}: {hover}<extra></extra>",
-            )
-        )
-        fig.update_yaxes(tickformat=fmt, rangemode="tozero")
-        col.plotly_chart(style(fig, 320, label + " by PQL tier"), width="stretch")
-
-    st.markdown(
-        f"""
-Tier 1 accounts (AI-native, 3+ weekly active devs, 50%+ week-over-week API growth) close in
-**{t1["median_days_to_close"]:.0f} days** at a **{usd(t1["median_acv_usd"])}** median ACV, against
-{lift.loc[lift["pql_tier"] != "Tier 1", "median_days_to_close"].median():.0f} days for non-PQL accounts.
-Yet **{pct(t1["unassigned_share"], 0)}** of them have no AE. AE-owned Tier 1 accounts convert at
-**{pct(owned["conversion_rate"])}** with a **{usd(owned["median_acv_usd"])}** median ACV; the same tier left in
-self-serve nurture converts at **{pct(nurture["conversion_rate"])}** at **{usd(nurture["median_acv_usd"])}**.
-Expected ARR per routed account rises by about **{usd(gap_per_account)}**.
-"""
-    )
-
-    st.subheader("Routing policy: where to set the cutoff")
-    curve = p["threshold_curve"]
-    _, _, _, route_cap = run_decision_support(
-        st.session_state.get("opt_hc", optimizer_inputs().current_headcount),
-        st.session_state.get("opt_sla", 25),
-        st.session_state.get("opt_capture", 60) / 100,
-    )
-    choice = choose_routing_cutoff(curve, route_cap)
-    c1, c2 = st.columns([1.3, 1])
-    with c1:
-        fig = go.Figure()
-        fig.add_trace(
-            go.Scatter(
-                x=curve["score_cutoff"],
-                y=curve["precision"],
-                name="Precision (share routed that convert)",
-                mode="lines+markers",
-                line=dict(color=NAVY, width=2),
-                marker=dict(size=8),
-                hovertemplate="Cutoff %{x}<br>Precision %{y:.1%}<extra></extra>",
-            )
-        )
-        fig.add_trace(
-            go.Scatter(
-                x=curve["score_cutoff"],
-                y=curve["recall"],
-                name="Recall (share of all converters captured)",
-                mode="lines+markers",
-                line=dict(color=GRAY, width=2),
-                marker=dict(size=8),
-                hovertemplate="Cutoff %{x}<br>Recall %{y:.1%}<extra></extra>",
-            )
-        )
-        fig.add_vline(x=float(choice["score_cutoff"]), line=dict(color=RISK, width=1, dash="dot"))
-        fig.add_annotation(
-            x=float(choice["score_cutoff"]),
-            y=1.0,
-            text=f"Capacity-fit cutoff: {int(choice['score_cutoff'])}",
-            showarrow=False,
-            xanchor="right",
-            xshift=-6,
-            font=dict(color=RISK, size=11),
-        )
-        fig.update_xaxes(range=[103, -3], title="PQL score cutoff (route at or above)")
-        fig.update_yaxes(tickformat=".0%", range=[0, 1.05])
-        st.plotly_chart(style(fig, 360, "Precision and recall by score cutoff"), width="stretch")
-    with c2:
-        st.markdown(
-            f"""
-**Policy.** Route an account to an AI_Native AE when its score clears the cutoff and it has no owner.
-The cutoff is the lowest score whose routable queue fits the AE slots left after open pipeline and
-whitespace under the optimized plan (**{route_cap:,.0f} slots** this quarter), with precision held
-above 30%.
-
-**Recommended cutoff: {int(choice["score_cutoff"])}.** Routes **{int(choice["unassigned_open_180d"]):,}** accounts,
-precision **{pct(choice["precision"])}**, recall **{pct(choice["recall"])}**. Lowering the cutoff to 85 (all of
-Tier 1) needs **{max(int(curve.set_index("score_cutoff").loc[85, "unassigned_open_180d"] - route_cap), 0):,}** more slots;
-the shadow prices on the capacity tab show what an added AI_Native AE returns.
-"""
-        )
-
-    st.subheader("Rejected signal: raw API volume")
-    decoy = p["decoy_signal_check"]
-    c1, c2 = st.columns([1, 1.3])
-    with c1:
-        fig = go.Figure(
-            go.Bar(
-                x=decoy["scope"],
-                y=decoy["lift"],
-                marker=dict(
-                    color=[NAVY if s == "Pooled" else GRAY for s in decoy["scope"]], line=dict(color="white", width=2)
-                ),
-                text=[f"{v:.2f}x" for v in decoy["lift"]],
-                textposition="outside",
-                cliponaxis=False,
-                hovertemplate="%{x}<br>Lift %{y:.2f}x<extra></extra>",
-            )
-        )
-        fig.add_hline(y=1.0, line=dict(color=MUTED_INK, width=1, dash="dot"))
-        fig.update_yaxes(ticksuffix="x", range=[0, max(decoy["lift"].max() * 1.25, 1.5)])
-        st.plotly_chart(style(fig, 300, "Conversion lift, top-quartile API volume vs rest (non-PQL)"), width="stretch")
-    with c2:
-        pooled = decoy.set_index("scope").loc["Pooled", "lift"]
-        st.markdown(
-            f"""
-High raw API volume looks like a buying signal: pooled across non-PQL accounts, the top quartile converts
-**{pooled:.2f}x** as often as the rest. Within each segment the lift disappears (about 1.0x). AI_Native
-accounts run more API traffic and convert slightly better for reasons unrelated to volume, so the pooled
-number is a segment-mix effect. Raw volume stays out of the score; week-over-week growth, which holds
-within segment, stays in.
-"""
-        )
-
-    c1, c2 = st.columns([1.6, 1])
-    with c1:
-        st.markdown(f"**Top 25 unassigned Tier 1 AI accounts** ({len(queue):,} in queue)")
-        st.dataframe(
-            fmt_table(queue.head(25), pct_cols=["wow_api_growth"])[
-                [
-                    "queue_rank",
-                    "account_id",
-                    "company_domain",
-                    "region",
-                    "days_since_signup",
-                    "weekly_active_devs",
-                    "api_calls_7d",
-                    "wow_api_growth",
-                    "pql_score",
-                ]
-            ],
-            hide_index=True,
-            width="stretch",
-            height=420,
-            column_config={
-                "queue_rank": st.column_config.NumberColumn("Rank"),
-                "account_id": "Account",
-                "company_domain": "Domain",
-                "region": "Region",
-                "days_since_signup": st.column_config.NumberColumn("Days since signup"),
-                "weekly_active_devs": st.column_config.NumberColumn("Weekly devs"),
-                "api_calls_7d": st.column_config.NumberColumn("API calls 7d", format="localized"),
-                "wow_api_growth": "WoW API growth",
-                "pql_score": st.column_config.NumberColumn("PQL score", format="%d"),
-            },
-        )
-    with c2:
-        st.markdown("**Tier 1 outcomes by ownership**")
-        st.dataframe(
-            fmt_table(split, usd_cols=["median_acv_usd"], pct_cols=["share_of_tier1", "conversion_rate"]),
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "ownership": "Ownership",
-                "accounts": st.column_config.NumberColumn("Accounts", format="localized"),
-                "share_of_tier1": "Share",
-                "conversion_rate": "Conversion",
-                "median_acv_usd": "Median ACV",
-                "median_days_to_close": st.column_config.NumberColumn("Median days"),
-            },
-        )
-        st.markdown("**Unassigned Tier 1 queue by region**")
-        st.dataframe(
-            by_region,
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "region": "Region",
-                "queue_accounts": st.column_config.NumberColumn("In queue"),
-                "routable_last_180d": st.column_config.NumberColumn("Routable (180d)"),
-                "avg_pql_score": st.column_config.NumberColumn("Avg score", format="%.1f"),
-            },
-        )
-    inspect_sql("02_pql_scoring.sql")
-
-# ---------------------------------------------------------------------------
-# Tab 3: Capacity and optimizer
-# ---------------------------------------------------------------------------
-with tab3:
-    cap = query_file("03_rep_capacity_model.sql")
-    pods, reps = cap["pod_capacity"], cap["rep_capacity"]
-
-    starved = pods[pods["pod_status"] == "STARVED"]
-    over = pods[pods["pod_status"] == "OVER_ALLOCATED"]
-    k = st.columns(4)
-    k[0].metric("AE headcount", f"{int(pods['headcount'].sum())}")
-    k[1].metric("Starved pods (<2.5x)", f"{len(starved)}")
-    k[1].caption(", ".join(starved["pod"]))
-    k[2].metric("Over-allocated pods (>4.5x)", f"{len(over)}")
-    k[2].caption(", ".join(over["pod"]))
-    k[3].metric("Open pipeline", usd(pods["open_pipeline_usd"].sum()))
-
-    c1, c2 = st.columns([1.2, 1])
-    with c1:
-        d = pods.sort_values("pipeline_coverage")
-        fig = go.Figure(
-            go.Bar(
-                y=d["pod"],
-                x=d["pipeline_coverage"],
-                orientation="h",
-                marker=dict(color=[STATUS_COLORS[s] for s in d["pod_status"]], line=dict(color="white", width=2)),
-                text=[f"{v:.1f}x  {s}" for v, s in zip(d["pipeline_coverage"], d["pod_status"], strict=False)],
-                textposition="outside",
-                cliponaxis=False,
-                customdata=d[["win_rate_ttm", "opp_load_pct", "avg_open_age_days"]],
-                hovertemplate=(
-                    "%{y}<br>Coverage %{x:.2f}x<br>Win rate %{customdata[0]:.1%}"
-                    "<br>Opp load %{customdata[1]:.0%} of capacity<br>Avg open age %{customdata[2]:.0f} days<extra></extra>"
-                ),
-            )
-        )
-        for xv, lbl in [(2.5, "2.5x"), (4.5, "4.5x")]:
-            fig.add_vline(x=xv, line=dict(color=MUTED_INK, width=1, dash="dot"))
-            fig.add_annotation(
-                x=xv,
-                y=0,
-                yref="paper",
-                yanchor="top",
-                yshift=-22,
-                text=lbl,
-                showarrow=False,
-                font=dict(color=MUTED_INK, size=11),
-            )
-        fig.update_xaxes(ticksuffix="x", range=[0, pods["pipeline_coverage"].max() * 1.35])
-        st.plotly_chart(style(fig, 400, "Pipeline coverage by pod (open pipeline / remaining quota)"), width="stretch")
-    with c2:
-        fig = go.Figure()
-        for status, color in STATUS_COLORS.items():
-            d = pods[pods["pod_status"] == status]
-            if d.empty:
-                continue
-            fig.add_trace(
-                go.Scatter(
-                    x=d["pipeline_coverage"],
-                    y=d["win_rate_ttm"],
-                    mode="markers+text",
-                    name=status,
-                    text=d["pod"],
-                    textposition="middle left" if status == "OVER_ALLOCATED" else "middle right",
-                    texttemplate="%{text}" if status != "BALANCED" else " ",
-                    textfont=dict(size=10, color=MUTED_INK),
-                    marker=dict(size=d["headcount"] * 2.2 + 8, color=color, line=dict(color="white", width=2)),
-                    customdata=d[["headcount", "opp_load_pct"]],
-                    hovertemplate=(
-                        "%{text}<br>Coverage %{x:.2f}x<br>Win rate %{y:.1%}<br>%{customdata[0]} AEs, "
-                        "load %{customdata[1]:.0%}<extra></extra>"
-                    ),
-                )
-            )
-        fig.update_xaxes(ticksuffix="x", title="Pipeline coverage", range=[1.2, pods["pipeline_coverage"].max() + 0.8])
-        fig.update_yaxes(tickformat=".0%", title="Win rate, trailing 365 days")
-        st.plotly_chart(style(fig, 400, "Coverage vs win rate (marker size = AE headcount)"), width="stretch")
-
-    st.subheader("Reallocation optimizer")
-    st.caption(
-        "Mixed-integer program (scipy.optimize.milp). Maximizes projected Closed-Won ARR this quarter subject to the "
-        "headcount budget, per-rep SLA cap, transfer ramp, 60% territory coverage floors, quota ceilings and the "
-        "routable Tier 1 PQL supply. The current state is scored with overflow work beyond SLA at half win rate."
-    )
-    current_hc = int(pods["headcount"].sum())
-    s1, s2, s3 = st.columns(3)
-    hc = s1.slider("Total AE headcount budget", current_hc - 8, current_hc + 10, current_hc, 1, key="opt_hc")
-    sla = s2.slider("Max open opps per rep (SLA)", 10, 40, 25, 1, key="opt_sla")
-    capture = s3.slider("Share of Tier 1 PQLs routed (%)", 0, 100, 60, 5, key="opt_capture") / 100
-
-    res = run_optimizer(hc, sla, capture)
-    k = st.columns(4)
-    k[0].metric("Current state ARR (qtr)", usd(res.baseline.arr, 2))
-    k[1].metric(
-        "Optimized ARR (qtr)",
-        usd(res.optimized.arr, 2),
-        f"{usd(res.incremental_arr, 2)} ({res.incremental_arr / res.baseline.arr:+.1%})",
-    )
-    k[2].metric(
-        "Reps moved",
-        f"{int(res.moves.loc[res.moves['from_pod'] != 'New hire', 'reps'].sum()) if not res.moves.empty else 0}",
-    )
-    k[3].metric("Tier 1 PQLs routed", f"{res.pql_routed:,.0f}")
-    k[3].caption(f"{pct(res.pql_routing_pct, 0)} of the routable Tier 1 queue")
-
-    c1, c2 = st.columns([1.1, 1])
-    with c1:
-        w = res.waterfall
-        fig = go.Figure(
-            go.Waterfall(
-                x=w["step"],
-                y=w["arr_usd"],
-                measure=w["measure"],
-                text=[
-                    usd(v, 2) if m != "relative" else ("+" if v >= 0 else "") + usd(v, 2)
-                    for v, m in zip(w["arr_usd"], w["measure"], strict=False)
-                ],
-                textposition="outside",
-                cliponaxis=False,
-                increasing=dict(marker=dict(color=SLATE)),
-                decreasing=dict(marker=dict(color=RISK)),
-                totals=dict(marker=dict(color=NAVY)),
-                connector=dict(line=dict(color=LIGHT_GRAY, width=1)),
-                hovertemplate="%{x}<br>$%{y:,.0f}<extra></extra>",
-            )
-        )
-        lo = min(res.baseline.arr, res.optimized.arr) * 0.9
-        hi = max(res.baseline.arr, res.optimized.arr) * 1.06
-        fig.update_yaxes(tickformat="$.3s", range=[lo, hi])
-        st.plotly_chart(style(fig, 400, "Baseline vs. optimized projected ARR"), width="stretch")
-    with c2:
-        st.markdown("**Headcount moves**")
-        if res.moves.empty:
-            st.write("No moves improve ARR under these settings.")
-        else:
-            st.dataframe(
-                res.moves,
-                hide_index=True,
-                width="stretch",
-                column_config={"from_pod": "From", "to_pod": "To", "reps": st.column_config.NumberColumn("Reps")},
-            )
-        net = res.pod_plan.sort_values("shift")
-        fig = go.Figure(
-            go.Bar(
-                y=net["pod"],
-                x=net["shift"],
-                orientation="h",
-                marker=dict(
-                    color=[RISK if v < 0 else SLATE if v > 0 else LIGHT_GRAY for v in net["shift"]],
-                    line=dict(color="white", width=2),
-                ),
-                text=[f"{v:+d}" if v else "0" for v in net["shift"]],
-                textposition="outside",
-                cliponaxis=False,
-                hovertemplate="%{y}<br>Net change %{x:+d} reps<extra></extra>",
-            )
-        )
-        fig.update_xaxes(dtick=1, zeroline=True, zerolinecolor=MUTED_INK)
-        st.plotly_chart(style(fig, 300, "Net AE shift by pod"), width="stretch")
-
-    st.markdown("**Pod plan: current vs optimized**")
-    plan = res.pod_plan[
+    did_post = did[did["segment"].isin(TREATED) & (did["cohort_quarter"] >= "2025-Q2")]["did_effect_pp"]
+    shared = sorted(set(did.loc[did["all_segment_dip"], "cohort_quarter"]))
+    t1row = pq["tier_lift"].set_index("pql_tier").loc["Tier 1"]
+    decoy = pq["decoy_signal_check"].set_index("scope")
+    pods_cap = cq["pod_capacity"].set_index("pod")
+    west = [f"{pods_cap.loc[p, 'pipeline_coverage']:.2f}x" for p in ("AI_Native / West", "Enterprise / West")]
+    mme = pods_cap.loc["Mid_Market / East"]
+    within = [f"{decoy.loc[s_, 'lift']:.2f}x" for s_ in ("AI_Native", "PLG_Self_Serve")]
+    planted = pd.DataFrame(
         [
-            "pod",
-            "pod_status",
-            "pipeline_coverage",
-            "current_headcount",
-            "optimal_headcount",
-            "shift",
-            "current_opps_per_rep",
-            "optimal_opps_per_rep",
-            "current_utilization_pct",
-            "optimal_utilization_pct",
-            "pql_opps_routed",
-            "current_arr",
-            "optimal_arr",
-            "arr_change",
-        ]
-    ]
-    st.dataframe(
-        fmt_table(
-            plan,
-            usd_cols=["current_arr", "optimal_arr", "arr_change"],
-            pct_cols=["current_utilization_pct", "optimal_utilization_pct"],
-        ),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "pod": "Pod",
-            "pod_status": "Status",
-            "pipeline_coverage": st.column_config.NumberColumn("Coverage", format="%.2fx"),
-            "current_headcount": "AEs now",
-            "optimal_headcount": "AEs optimal",
-            "shift": st.column_config.NumberColumn("Shift", format="%+d"),
-            "current_opps_per_rep": st.column_config.NumberColumn("Opps/rep now", format="%.1f"),
-            "optimal_opps_per_rep": st.column_config.NumberColumn("Opps/rep optimal", format="%.1f"),
-            "current_utilization_pct": "Utilization now",
-            "optimal_utilization_pct": "Utilization optimal",
-            "pql_opps_routed": st.column_config.NumberColumn("PQLs routed", format="%.0f"),
-            "current_arr": "ARR now",
-            "optimal_arr": "ARR optimal",
-            "arr_change": "ARR change",
-        },
+            (
+                "Setup completion drop",
+                "Falls from about 64% to about 41% for PLG and Mid-Market from 2025-Q2",
+                f"PLG and Mid-Market workspaces from the 2025-Q2 cohort on: {pct(pre_rate)} to {pct(post_rate)}. "
+                f"{-did_post.max():.1f} to {-did_post.min():.1f} points net of the control",
+                f"Found in {CE['activation']:.0f}",
+            ),
+            (
+                "High-value leads with no rep",
+                "Close about 2.4x faster at about 2.8x the deal size. About 60% have no rep",
+                f"{t1row['velocity_lift_vs_non_pql']:.1f}x faster, {t1row['acv_lift_vs_non_pql']:.2f}x the deal size, "
+                f"{pct(t1row['unassigned_share'], 0)} with no rep",
+                f"Found in {CE['leads']:.0f}",
+            ),
+            (
+                "Mis-sized territories",
+                "Two West pods at 1.7x to 2.0x coverage. Mid-Market East at 5.4x to 6.0x",
+                f"West pods at {west[0]} and {west[1]}. Mid-Market East at {mme['pipeline_coverage']:.2f}x, "
+                f"{pct(mme['opp_load_pct'], 0)} of rated load, {pct(mme['win_rate_ttm'], 0)} win rate",
+                f"Found in {CE['territory']:.0f}",
+            ),
+            (
+                "Year-end dip (decoy)",
+                "Lower-intent signups in every segment in 2025-Q4",
+                f"Labelled a dip the whole funnel shared in {', '.join(shared) or 'no quarter'} and netted out",
+                f"Labelled in {CE['dip']:.0f}. Netted out in all {CE['companies']:.0f}",
+            ),
+            (
+                "API volume (decoy)",
+                "Predicts conversion only when segments are pooled",
+                f"{decoy.loc['Pooled', 'lift']:.2f}x pooled (z = {decoy.loc['Pooled', 'z_score']:.1f}), "
+                f"{within[0]} and {within[1]} within segment. Left out of the score",
+                f"Rejected in {CE['api_rejected']:.0f}",
+            ),
+        ],
+        columns=["Planted problem or decoy", "Planted in the data", "What the analysis reports", "Of 40 companies"],
+    ).set_index("Planted problem or decoy")
+    s1, s2, s3 = st.columns(3, gap="medium")
+    s1.html(
+        T.strip_flow(
+            [
+                "SQL measures conversion, lead quality and load in each of nine pods",
+                "A mixed-integer program places whole reps and routes leads under the deal cap",
+                "The current plan is scored by the same value model, so the gain is like for like",
+                "Moved reps ramp over three quarters. 2,000 draws give the range",
+            ]
+        )
     )
-    st.subheader("Ranges and timing")
-    shadow, sens, phased, _ = run_decision_support(hc, sla, capture)
-    c1, c2 = st.columns(2)
+    s2.html(
+        T.strip_list(
+            "How it is checked",
+            [
+                f"The generator plants three problems and two decoys. On {CE['companies']:.0f} regenerated companies "
+                f"({CE['holdout']:.0f} held out) the analysis finds all three every time and takes neither decoy for a "
+                f"real effect. On {NE['companies']:.0f} companies with nothing planted it reports no problem.",
+                f"The range is stable: across {RE['seeds']:.0f} simulation seeds, P10 runs "
+                f"{money_range(RE['p10_lo'], RE['p10_hi'])} and P90 {money_range(RE['p90_lo'], RE['p90_hi'])}.",
+                f"In {QUARTER}, with moved reps at 60%, the optimizer is never behind ranking pods by ARR per rep or a "
+                f"coverage rule on any of the {CE['companies']:.0f} companies: 0 to {CE['gap_default_hi']:.1f} points ahead. "
+                f"Solved with moved reps at full productivity, it leads both by at least "
+                f"{min(CE['gap_coverage_ramped_lo'], CE['gap_greedy_ramped_lo']):.1f} points.",
+                f"On {PE['cases']:.0f} random plan settings the bridge sums exactly and no cap, floor or limit is broken.",
+            ],
+        )
+    )
+    s3.html(
+        T.strip_list(
+            "Choices built in",
+            [
+                "The deal cap is enforced before gains are counted, so overload is not treated as free capacity.",
+                "Routing value is net of the rep time it uses. Gross lead value is never added to the plan.",
+                "Routing credits only the gap between rep-owned and self-serve conversion, so deals that would "
+                "close anyway are not counted twice.",
+            ],
+        )
+    )
+    st.html(
+        T.production_line(
+            "a randomized routing holdout to measure ownership uplift, survival models on win rates by pod and the "
+            "cost of breaking account continuity when reps move."
+        )
+    )
+    st.markdown("#### What the generator planted and what the analysis found")
+    show_table(planted)
+    st.caption(
+        f"The last column reruns the same SQL on {CE['companies']:.0f} companies regenerated from other seeds. "
+        "The Model checks tab explains the two rules revised along the way."
+    )
+
+if open_dialog:
+
+    @st.dialog("All assumptions", width="large", on_dismiss="rerun")
+    def assumptions_dialog() -> None:
+        bench_now = [f for f in FIELDS if f.where == "bench"]
+        st.markdown("**Set on the workbench**")
+        st.dataframe(
+            pd.DataFrame(
+                {"Input": [f.label for f in bench_now], "Value": [shown(f.key, values[f.key]) for f in bench_now]}
+            ),
+            hide_index=True,
+            width="stretch",
+        )
+        groups: list[str] = []
+        for f in FIELDS:
+            if f.where == "dialog" and f.group not in groups:
+                groups.append(f.group)
+        for group in groups:
+            st.markdown(f"**{group}**")
+            fs = [f for f in FIELDS if f.where == "dialog" and f.group == group]
+            for j in range(0, len(fs), 3):
+                cols = st.columns(3)
+                for col, f in zip(cols, fs[j : j + 3], strict=False):
+                    render(f, dflt, col)
+        st.caption(
+            f"Headcount stays at {inputs0.current_headcount} on the workbench. Hiring scenarios are on the Pods and moves tab."
+        )
+        st.markdown("**Link to these inputs**")
+        st.code(share_url(), language=None)
+        st.caption("The link carries the workbench inputs. Inputs set here are not in it.")
+        if st.button("Done", type="primary"):
+            st.rerun()
+
+    assumptions_dialog()
+
+# --------------------------------------------------------------------------
+# Lead routing
+# --------------------------------------------------------------------------
+
+with tabs[1]:
+    curve = pq["threshold_curve"].sort_values("score_cutoff", ascending=False)
+    # Tier 1 starts at a score of 85. Two cutoffs below it show what loosening the gate would add.
+    near = curve[curve["score_cutoff"] >= 75]
+    split = pq["tier1_routing_split"].set_index("ownership")
+    queue = pq["unassigned_tier1_queue"]
+    shadow, sens, _ = cached_support(key)
+    # The slots are the leads the plan routes, so the routing tab always matches the Plan tab.
+    slots = float(res.pql_routed)
+    choice = choose_routing_cutoff(curve, slots)
+    cut = int(choice["score_cutoff"])
+    sent = int(choice["unassigned_open_180d"])
+    st.markdown("#### Which leads go to a rep")
+    st.markdown(
+        "A lead is **routable** when it meets all three Tier 1 gates (three or more weekly active developers, API "
+        "calls up at least 50% week over week and an AI-native fit), has no rep, has not paid and signed up in the "
+        "last 180 days. Conversion is measured on every scored lead since 2025-Q1: a lead converts when it reaches "
+        "a paid plan by the 2026-05-15 snapshot."
+    )
+    c1, c2 = st.columns([1.4, 1], gap="medium")
     with c1:
-        d = shadow.sort_values("marginal_arr_this_qtr")
-        fig = go.Figure(
-            go.Bar(
-                y=d["pod"],
-                x=d["marginal_arr_this_qtr"],
-                orientation="h",
-                marker=dict(
-                    color=[
-                        SLATE if v >= d["marginal_arr_this_qtr"].max() - 1 else GRAY for v in d["marginal_arr_this_qtr"]
-                    ],
-                    line=dict(color="white", width=2),
-                ),
-                text=[usd(v) for v in d["marginal_arr_this_qtr"]],
-                textposition="outside",
-                cliponaxis=False,
-                customdata=d["marginal_arr_ramped"],
-                hovertemplate="%{y}<br>This quarter: $%{x:,.0f}<br>Once ramped (approx.): $%{customdata:,.0f}<extra></extra>",
+        st.html(
+            T.chart_title(
+                "Leads with no rep by score cutoff",
+                f"Signed up in the last 180 days and not paid. Tier 1 starts at 85. The line marks the {slots:,.0f} "
+                "leads the plan routes.",
             )
         )
-        fig.update_xaxes(tickformat="$.2s", range=[0, d["marginal_arr_this_qtr"].max() * 1.3])
-        st.plotly_chart(style(fig, 380, "Shadow price: ARR from one more AE, by pod (this quarter)"), width="stretch")
+        fig = go.Figure(
+            go.Bar(
+                x=near["score_cutoff"].astype(str),
+                y=near["unassigned_open_180d"],
+                marker_color=[T.MUTED if c == cut else T.LIGHT for c in near["score_cutoff"]],
+                hovertemplate="Cutoff %{x}: %{y:,.0f} leads<extra></extra>",
+            )
+        )
+        if slots >= 0.5:
+            fig.add_hline(y=slots, line=dict(color=T.INK, width=1, dash="dash"))
+            fig.add_annotation(
+                x=1, xref="paper", y=slots, text=f"{slots:,.0f} routed", showarrow=False, yshift=10, xanchor="right"
+            )
+        T.base_layout(fig, height=280, showlegend=False)
+        fig.update_xaxes(title="Score cutoff (route at or above)", type="category")
+        fig.update_yaxes(title="Leads")
+        st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
+        with st.expander("Show as table"):
+            show_table(
+                pd.DataFrame(
+                    {
+                        "Cutoff": near["score_cutoff"].astype(int).astype(str),
+                        "Leads": near["unassigned_open_180d"].map(lambda v: f"{v:,.0f}"),
+                        "Precision": near["precision"].map(lambda v: pct(v)),
+                        "Recall": near["recall"].map(lambda v: pct(v)),
+                    }
+                ).set_index("Cutoff")
+            )
+    with c2:
+        owned = split.loc["AE-owned"]
+        nurture = split.loc["Unassigned (self-serve nurture)"]
+        top = curve.iloc[0]
+        if slots < 0.5:
+            st.markdown(
+                "**The plan routes no leads under these inputs**, so no cutoff applies. Routing starts once a rep "
+                "converts a Tier 1 lead well enough to beat the work the rep would otherwise do."
+            )
+        else:
+            st.markdown(
+                f"**The cutoff is {cut}.** It is the lowest score whose routable queue fits the {slots:,.0f} leads the "
+                f"plan routes, with precision above 30%. It sends **{sent}** leads at {pct(choice['precision'])} precision."
+            )
+        st.markdown(
+            f"Leads with the top score convert at {pct(top['precision'])}, against "
+            f"{pct(curve.iloc[-1]['precision'])} for all scored leads. A rep-owned Tier 1 lead converts at "
+            f"{pct(owned['conversion_rate'])}, one left in nurture at {pct(nurture['conversion_rate'])}."
+        )
+        if slots >= 0.5 and sent < slots - 0.5:
+            st.caption(
+                f"The plan routes {slots:,.0f} leads, but cutoff {cut} sends {sent}. The other "
+                f"{slots - sent:,.0f} would have to score below {cut}, so the routing gain is an upper bound "
+                "at this cutoff."
+            )
+    recent = queue[queue["days_since_signup"] <= 180].head(5)
+    st.markdown(f"#### The first five routable leads ({len(queue[queue['days_since_signup'] <= 180]):,} in the window)")
+    show_table(
+        pd.DataFrame(
+            {
+                "Account": recent["account_id"],
+                "Region": recent["region"],
+                "Days since signup": recent["days_since_signup"].astype(str),
+                "Weekly developers": recent["weekly_active_devs"].astype(str),
+                "API growth, week over week": recent["wow_api_growth"].map(lambda v: pct(v, 0)),
+                "Score": recent["pql_score"].astype(str),
+            }
+        ).set_index("Account")
+    )
+    st.download_button(
+        "Download the routable queue (CSV)",
+        queue[queue["days_since_signup"] <= 180].to_csv(index=False),
+        "routable_tier1_queue.csv",
+        "text/csv",
+    )
+
+# --------------------------------------------------------------------------
+# Pods and moves
+# --------------------------------------------------------------------------
+
+with tabs[2]:
+    plan = res.pod_plan.copy()
+    st.markdown("#### Where the plan puts each rep")
+    west_win = pods_cap.loc[["AI_Native / West", "Enterprise / West"], "win_rate_ttm"]
+    leaving_mme = int(-plan.set_index("pod").loc["Mid_Market / East", "shift"]) if not res.moves.empty else 0
+    if leaving_mme > 0:
+        st.markdown(
+            f"Reps leave Mid-Market East because it carries {pct(mme['opp_load_pct'], 0)} of its rated load at a "
+            f"{pct(mme['win_rate_ttm'], 0)} win rate, while the West pods sit under 2x coverage and win "
+            f"{pct(west_win.min(), 0)} to {pct(west_win.max(), 0)} of their deals."
+        )
+    elif res.moves.empty:
+        st.markdown("No move adds ARR under these inputs, so every rep stays in place.")
+    rows = []
+    for r in plan.itertuples():
+        rows.append(
+            {
+                "Pod": pod_label(r.pod),
+                "Status today": STATUS_LABEL.get(r.pod_status, r.pod_status),
+                "Coverage": "n/a" if pd.isna(r.pipeline_coverage) else f"{r.pipeline_coverage:.2f}x",
+                "Reps": f"{r.current_headcount} → {r.optimal_headcount}",
+                "Deals per rep": f"{r.current_opps_per_rep:.1f} → {r.optimal_opps_per_rep:.1f}",
+                "ARR": f"{money(r.current_arr)} → {money(r.optimal_arr)}",
+            }
+        )
+    ss_now = res.baseline.ss_value * (res.baseline.routable_total - sum(res.baseline.routed_by_region.values()))
+    ss_plan = res.optimized.ss_value * (res.optimized.routable_total - sum(res.optimized.routed_by_region.values()))
+    rows.append(
+        {
+            "Pod": "Tier 1 leads left in self-serve",
+            "Status today": "",
+            "Coverage": "",
+            "Reps": "",
+            "Deals per rep": "",
+            "ARR": f"{money(ss_now)} → {money(ss_plan)}",
+        }
+    )
+    rows.append(
+        {
+            "Pod": "Total",
+            "Status today": "",
+            "Coverage": "",
+            "Reps": f"{int(plan['current_headcount'].sum())} → {int(plan['optimal_headcount'].sum())}",
+            "Deals per rep": "",
+            "ARR": f"{money(res.baseline.arr)} → {money(res.optimized.arr)}",
+        }
+    )
+    st.html(T.table_and_cards(rows, ["Status today", "Coverage", "Reps", "Deals per rep", "ARR"]))
+    st.caption(
+        "Pod ARR plus the self-serve row equals the total. Routed leads move from the self-serve row into the "
+        "AI-native pods at the rep-owned value."
+    )
+    c1, c2 = st.columns(2, gap="medium")
+    with c1:
+        st.markdown("#### Moves")
+        mv = res.moves
+        if mv.empty:
+            st.write("No move adds ARR under these inputs.")
+        else:
+            show_table(
+                pd.DataFrame(
+                    {
+                        "From": mv["from_pod"].map(lambda p: p if p == "New hire" else pod_label(p)),
+                        "To": mv["to_pod"].map(lambda p: p if p == "Headcount reduction" else pod_label(p)),
+                        "Reps": mv["reps"].astype(str),
+                    }
+                ).set_index("From")
+            )
+        st.markdown("#### If you could hire")
+        hiring = cached_hiring(key)
         best = shadow.iloc[0]
-        st.caption(
-            f"One more AE in {best['pod']} is worth about {usd(best['marginal_arr_this_qtr'])} this quarter at a "
-            f"{OptimizerSettings().transfer_ramp:.0%} ramp, about {usd(best['marginal_arr_ramped'])} per quarter once ramped. "
-            "Compare against fully loaded AE cost when deciding on new hires."
+        st.markdown(
+            f"One more rep in {pod_label(best['pod'])} adds about {money(best['marginal_arr_this_qtr'])} in {QUARTER} "
+            f"and about {money(best['marginal_arr_ramped'])} a quarter once ramped. Compare that with the fully loaded "
+            "cost of a rep."
+        )
+        show_table(
+            pd.DataFrame(
+                {
+                    "Extra reps": hiring["hires"].astype(str),
+                    f"Gain in {QUARTER}": hiring["gain"].map(lambda v: money(v, signed=True)),
+                    "Plan ARR": hiring["plan"].map(money),
+                }
+            ).set_index("Extra reps")
         )
     with c2:
+        st.markdown("#### What moves the gain")
+        st.html(T.note(f"Gain in {QUARTER} with each assumption at its low and high case, the rest held."))
+        base = float(sens["base"].iloc[0])
+        d = sens.sort_values("swing").assign(assumption=lambda x: x["assumption"].map(lambda a: SENS_LABEL.get(a, a)))
         fig = go.Figure()
-        base = sens["base"].iloc[0]
         fig.add_trace(
             go.Bar(
-                y=sens["assumption"],
-                x=sens["incremental_low"] - base,
+                y=d["assumption"],
+                x=d["incremental_low"] - base,
                 base=base,
                 orientation="h",
                 name="Low case",
-                marker=dict(color=GRAY, line=dict(color="white", width=2)),
-                customdata=sens[["low_case", "incremental_low"]],
-                hovertemplate="%{y}<br>%{customdata[0]}: $%{customdata[1]:,.0f}<extra></extra>",
+                marker_color=T.LIGHT,
+                customdata=d[["low_case", "incremental_low"]],
+                hovertemplate="%{y}, %{customdata[0]}: %{customdata[1]:$,.0f}<extra></extra>",
             )
         )
         fig.add_trace(
             go.Bar(
-                y=sens["assumption"],
-                x=sens["incremental_high"] - base,
+                y=d["assumption"],
+                x=d["incremental_high"] - base,
                 base=base,
                 orientation="h",
                 name="High case",
-                marker=dict(color=NAVY, line=dict(color="white", width=2)),
-                customdata=sens[["high_case", "incremental_high"]],
-                hovertemplate="%{y}<br>%{customdata[0]}: $%{customdata[1]:,.0f}<extra></extra>",
+                marker_color=T.MUTED,
+                customdata=d[["high_case", "incremental_high"]],
+                hovertemplate="%{y}, %{customdata[0]}: %{customdata[1]:$,.0f}<extra></extra>",
             )
         )
-        fig.add_vline(x=base, line=dict(color=MUTED_INK, width=1))
-        fig.update_layout(barmode="overlay")
-        fig.update_xaxes(tickformat="$.2s", title="Incremental ARR vs current state")
-        st.plotly_chart(style(fig, 380, f"Sensitivity of the {usd(base)} gain"), width="stretch")
-        st.caption(
-            "Every case stays positive. The gain is most sensitive to how well AEs convert routed Tier 1 accounts."
+        fig.add_vline(x=base, line=dict(color=T.INK, width=1))
+        T.base_layout(fig, height=300, barmode="overlay", legend=dict(orientation="h", y=1.08, x=0))
+        fig.update_layout(margin=dict(l=10, r=10, t=30, b=10))
+        fig.update_xaxes(tickprefix="$", tickformat=".2s")
+        st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
+        with st.expander("Show as table"):
+            show_table(
+                pd.DataFrame(
+                    {
+                        "Assumption": d["assumption"],
+                        "Low case": d["low_case"] + ": " + d["incremental_low"].map(lambda v: money(v, signed=True)),
+                        "High case": d["high_case"] + ": " + d["incremental_high"].map(lambda v: money(v, signed=True)),
+                    }
+                ).set_index("Assumption")
+            )
+        st.markdown("#### Three quarters as moved reps ramp")
+        st.html(
+            T.note(
+                f"These quarters keep the {n.reps_moved} {QUARTER} moves fixed. The Model checks tab also solves the plan "
+                "afresh with moved reps at full productivity, which moves more reps and gains more."
+            )
         )
+        show_table(
+            pd.DataFrame(
+                {
+                    "Quarter": phased["quarter"],
+                    "Moved-rep productivity": phased["transfer_ramp"].map(lambda v: pct(v, 0)),
+                    "Gain": phased["incremental_arr"].map(lambda v: money(v, signed=True)),
+                    "P10 to P90": [
+                        money_range(a, b)
+                        for a, b in zip(phased["incremental_p10"], phased["incremental_p90"], strict=False)
+                    ],
+                    "Draws above today": phased["share_positive"].map(lambda v: pct(v, 0)),
+                }
+            ).set_index("Quarter")
+        )
+    st.markdown("#### Rolling out the moves")
+    st.markdown(
+        "The solver places reps. It does not plan the handover, which decides whether the gain arrives. I would pair "
+        "it with three rules. Moved reps keep their late-stage deals to close and hand the rest to a named colleague "
+        "on a joint call. Quota is reset pro rata for the new territory from the move date, with the losing pod’s "
+        "quota cut to match. Accounts with a renewal or expansion due this quarter stay with their owner until it "
+        "closes."
+    )
+    st.markdown("#### What the optimizer assumes")
+    st.html(T.strip_list("Limits of this model", list(MODEL_LIMITATIONS)))
 
-    fig = go.Figure()
-    fig.add_trace(
-        go.Bar(
-            x=phased["quarter"],
-            y=phased["incremental_arr"],
-            marker=dict(color=SLATE, line=dict(color="white", width=2)),
-            error_y=dict(
-                type="data",
-                symmetric=False,
-                color=MUTED_INK,
-                thickness=1.5,
-                width=8,
-                array=phased["incremental_p90"] - phased["incremental_arr"],
-                arrayminus=phased["incremental_arr"] - phased["incremental_p10"],
-            ),
-            text=[
-                f"{usd(v)}<br>({usd(lo)} to {usd(hi)})"
-                for v, lo, hi in zip(
-                    phased["incremental_arr"], phased["incremental_p10"], phased["incremental_p90"], strict=False
+# --------------------------------------------------------------------------
+# Setup diagnosis
+# --------------------------------------------------------------------------
+
+with tabs[3]:
+    st.markdown("#### Setup completion: a break in two segments, not a dip")
+    c1, c2 = st.columns([1.4, 1], gap="medium")
+    with c1:
+        st.html(
+            T.chart_title(
+                "Change in setup completion since 2025-Q1, net of the control (points)",
+                "Control: Enterprise and AI-native, which kept the old setup flow. The grey band marks a dip the "
+                "whole funnel shared.",
+            )
+        )
+        fig = go.Figure()
+        for seg, color, dash in (
+            ("PLG_Self_Serve", T.INK, "solid"),
+            ("Mid_Market", T.MUTED, "solid"),
+            ("AI_Native", T.LIGHT, "dot"),
+        ):
+            dd = did[did["segment"] == seg]
+            fig.add_trace(
+                go.Scatter(
+                    x=dd["cohort_quarter"],
+                    y=dd["did_effect_pp"],
+                    name=SEG_LABEL[seg],
+                    mode="lines+markers",
+                    line=dict(color=color, width=2, dash=dash),
+                    hovertemplate=f"{SEG_LABEL[seg]}, %{{x}}: %{{y:+.1f}} points<extra></extra>",
                 )
-            ],
-            textposition="inside",
-            insidetextanchor="end",
-            textfont=dict(color="white"),
-            customdata=phased[["transfer_ramp", "cumulative_incremental"]],
-            hovertemplate="%{x}<br>Moved-rep ramp %{customdata[0]:.0%}<br>Incremental $%{y:,.0f}"
-            "<br>Cumulative $%{customdata[1]:,.0f}<extra></extra>",
+            )
+        for q in shared:
+            fig.add_vrect(x0=q, x1=q, line=dict(color=T.RULE, width=22), layer="below")
+        fig.add_hline(y=0, line=dict(color=T.RULE, width=1))
+        T.base_layout(fig, height=300, legend=dict(orientation="h", y=-0.2, x=0))
+        fig.update_yaxes(ticksuffix=" pts")
+        st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
+        with st.expander("Show as table"):
+            tbl = did[did["segment"].isin(["PLG_Self_Serve", "Mid_Market", "AI_Native"])].pivot(
+                index="cohort_quarter", columns="segment", values="did_effect_pp"
+            )
+            show_table(tbl.rename(columns=SEG_LABEL).map(lambda v: f"{v:+.1f}").rename_axis("Quarter"))
+        st.caption(
+            "One limit: the comparison rests on a single quarter before the change (2025-Q1). A second pre-period "
+            "would test that the segments moved together before the break."
         )
-    )
-    fig.update_yaxes(tickformat="$.2s", rangemode="tozero")
-    c1, c2 = st.columns([1.3, 1])
-    c1.plotly_chart(
-        style(fig, 340, "Incremental ARR by quarter as moved reps ramp (bar: P50 plan, whisker: P10 to P90)"),
-        width="stretch",
-    )
     with c2:
+        sig = fq["step3_significance"]
+        tests = sig[sig["cohort_quarter"] == "2025-Q2"].copy()
+        show_table(
+            pd.DataFrame(
+                {
+                    "Segment": tests["segment"].map(SEG_LABEL),
+                    "2025-Q1": tests["prior_step3_rate"].map(lambda v: pct(v)),
+                    "2025-Q2": tests["step3_rate"].map(lambda v: pct(v)),
+                    "z": tests["z_score"].map(lambda v: f"{v:.1f}"),
+                    "p": tests["z_score"].map(
+                        lambda z: "< 0.0001" if two_sided_p(z) < 1e-4 else f"{two_sided_p(z):.3f}"
+                    ),
+                }
+            ).set_index("Segment")
+        )
         st.markdown(
-            f"""
-**Phasing.** Moved reps run at 60%, 85%, then 100% productivity; reps already ramping follow 50%, 80%, 100%.
-Three-quarter cumulative gain: **{usd(phased["cumulative_incremental"].iloc[-1])}**.
-
-**Range.** P10 to P90 from 2,000 joint draws of pod win rate (sd 10%), pod ACV (sd 8%) and AE-owned
-Tier 1 conversion (sd 12%), with common random numbers across current state and plan.
-"""
+            f"Only PLG and Mid-Market drop. Net of the control, the drop holds at {-did_post.max():.1f} to "
+            f"{-did_post.min():.1f} points in every quarter since. "
+            f"{', '.join(shared) or 'No quarter'} fell in every segment at once, so the control nets it out."
         )
-    with st.expander("What this model ignores"):
-        st.markdown("\n".join(f"- {line}" for line in MODEL_LIMITATIONS))
+    st.markdown("#### Test plan")
+    matrix = fq["funnel_matrix"]
+    post_cohorts = matrix[matrix["segment"].isin(TREATED) & (matrix["cohort_quarter"] > "2025-Q2")]
+    full_q = post_cohorts[post_cohorts["cohort_quarter_start"] < post_cohorts["cohort_quarter_start"].max()]
+    weekly = full_q.groupby("cohort_quarter")["workspace_created"].sum().median() / 13
+    c1, c2 = st.columns([1.4, 1], gap="medium")
+    with c1:
+        st.html(
+            T.strip_list(
+                "Restore the old setup flow for half of new PLG and Mid-Market workspaces",
+                [
+                    "Primary metric: setup completion (SSO or an API key) within 14 days of creating a workspace.",
+                    "Guardrail: the share that reaches production traffic, checked weekly. Stop early only if it falls "
+                    "more than 2 points and the fall is significant at p < 0.01, a stricter bar because it is checked "
+                    "every week. The test owner makes the call. A stopped test restarts only under a new plan.",
+                    "Decision rule: ship the old flow if it wins at alpha 0.05, two-sided, at the planned length.",
+                    "No peeking: read the result once, at the planned length, so an early lead cannot end the test.",
+                ],
+            )
+        )
+    with c2:
+        weeks = st.slider("Test length, weeks", 2, 8, 4, 1, key="exp_weeks")
+        design = design_experiment(post_rate, weekly, weeks=weeks)
+        st.html(
+            T.kpi_grid(
+                [
+                    ("Workspaces a week", f"{weekly:,.0f}", "PLG and Mid-Market", False),
+                    (
+                        "Smallest lift detected",
+                        f"{design.mde_abs * 100:.1f} pts",
+                        f"in {weeks} weeks, power 0.80",
+                        False,
+                    ),
+                    ("Weeks for a 5-point lift", f"{weeks_to_detect(post_rate, 0.05, weekly)}", "same design", False),
+                    (
+                        "Lift if the old rate returns",
+                        f"{(pre_rate - post_rate) * 100:.0f} pts",
+                        f"from {pct(post_rate)}",
+                        False,
+                    ),
+                ]
+            )
+        )
 
-    with st.expander("Rep-level capacity detail"):
-        st.dataframe(
-            fmt_table(
-                reps,
-                usd_cols=["quarterly_quota_usd", "won_acv_qtd", "remaining_quota_usd", "open_pipeline_usd"],
-                pct_cols=["win_rate_ttm", "opp_load_pct", "coverage_percentile"],
+# --------------------------------------------------------------------------
+# Model checks
+# --------------------------------------------------------------------------
+
+with tabs[4]:
+    st.markdown("#### What the checks show and what they do not")
+    st.markdown(
+        "These are checks that the pipeline is wired correctly and behaves sensibly on synthetic data. The same "
+        "person wrote the generator and the SQL, and the generator plants each effect at a known size, so "
+        "recovering it shows the SQL works and holds up under noise. The regenerated companies share the "
+        "generator’s structure, so they test sampling noise, not a differently built company. None of this "
+        "validates the model against a real sales team."
+    )
+    checks = pd.DataFrame(
+        [
+            (
+                "The analysis finds the planted problems",
+                "Recovery",
+                f"{CE['companies']:.0f} companies rebuilt from other seeds",
+                f"Setup drop, unowned leads and mis-sized territories found in all {CE['companies']:.0f}",
             ),
-            hide_index=True,
-            width="stretch",
-            column_config={
-                "quarterly_quota_usd": "Quota",
-                "won_acv_qtd": "Won QTD",
-                "remaining_quota_usd": "Remaining quota",
-                "open_pipeline_usd": "Open pipeline",
-                "pipeline_coverage": st.column_config.NumberColumn("Coverage", format="%.2fx"),
-                "win_rate_ttm": "Win rate",
-                "opp_load_pct": "Opp load",
-                "coverage_percentile": "Coverage pctile",
-            },
-        )
+            (
+                "It rejects the decoys",
+                "Recovery",
+                "The same companies",
+                f"API volume rejected in {CE['api_rejected']:.0f}. Year-end dip labelled in {CE['dip']:.0f} and never "
+                "called a break",
+            ),
+            (
+                "It reports nothing when nothing is planted",
+                "Null",
+                f"{NE['companies']:.0f} companies with the three problems switched off",
+                f"No setup break, no lead leak and no pod flagged in any of the {NE['companies']:.0f}",
+            ),
+            (
+                "The optimizer beats simple rules",
+                "Comparison",
+                "The 40 companies, at a 60% ramp and solved at full productivity",
+                f"Never behind. At 60% it leads by 0 to {CE['gap_default_hi']:.1f} points. At full productivity it "
+                f"leads the coverage rule by {CE['gap_coverage_ramped_lo']:.1f} to {CE['gap_coverage_ramped_hi']:.1f} "
+                f"points and the ARR-per-rep ranking by {CE['gap_greedy_ramped_lo']:.1f} to "
+                f"{CE['gap_greedy_ramped_hi']:.1f}",
+            ),
+            (
+                "The bridge and pod table add up",
+                "Identity",
+                f"{PE['cases']:.0f} random plan settings",
+                "Steps sum to the total exactly. Pod ARR plus self-serve equals the total",
+            ),
+            (
+                "No limit is broken",
+                "Property",
+                "The same settings",
+                "Headcount, deal cap, pod floors and routing supply hold in every case",
+            ),
+            (
+                "Routing needs a conversion gap",
+                "Property",
+                "The same settings",
+                "No leads are routed when a rep converts no better than self-serve",
+            ),
+            (
+                "The range is stable",
+                "Stability",
+                f"{RE['seeds']:.0f} simulation seeds",
+                f"P10 {money_range(RE['p10_lo'], RE['p10_hi'])}, P90 {money_range(RE['p90_lo'], RE['p90_hi'])}",
+            ),
+        ],
+        columns=["Claim", "Kind", "Tested on", "Result"],
+    ).set_index("Claim")
+    show_table(checks)
+    st.caption(
+        f"Companies 1 to 20 were used to revise two rules. Companies 21 to {CE['companies']:.0f} were run once "
+        f"after the rules were fixed. On the held-out 20, the year-end dip was labelled in {CE['dip_holdout']:.0f}. "
+        f"The earlier rules labelled the dip in {CE['v3_dip']:.0f} of the first 20 and rejected the API signal in "
+        f"{CE['v3_api']:.0f}. No company failed the setup check because the dip label missed. The rules are now "
+        "frozen: any further change will be reported on fresh seeds. Run python -m model.checks to reproduce."
+    )
+    st.markdown(
+        f"**Moves without a planted imbalance.** On the null companies the plan still moves "
+        f"{NE['reps_moved_lo']:.0f} to {NE['reps_moved_hi']:.0f} reps, for a gain of {NE['move_gain_lo']:.1f}% to "
+        f"{NE['move_gain_hi']:.1f}% from moves. They go to Enterprise pods, where large pools of untouched accounts and "
+        "bigger deals make a rep worth more. That gain rests on the assumption that a fifth of untouched accounts "
+        "qualify (whitespace in All assumptions), so read part of any moves gain as whitespace, not diagnosis."
+    )
+    st.markdown("#### Two rules the company study changed")
+    st.markdown(
+        "**The year-end dip.** The old rule called a quarter a shared dip only if every segment fell. Cohort noise "
+        "in one segment could defeat it. A chance dip in the control could also label the real break seasonal. The "
+        "rule now asks for a control fall significant at p < 0.01, a fall in every other segment and no segment "
+        "falling 10 points or more beyond the control, the size at which the cliff alert fires. It still misses "
+        "when the control’s year-end fall is too small to tell from noise. In one company it also labelled a "
+        "second quarter."
+    )
+    st.markdown(
+        "**The API decoy.** The old judgement used a fixed band around a lift of 1.0. The SQL now reports a z-score "
+        "for each segment. The signal earns a place in the score only if some segment shows a positive lift at "
+        "p < 0.01. The bar was set before any segment z-score had been computed. Only a positive lift counts, so "
+        "each segment is a one-sided test. With two segments per company, p < 0.05 would wrongly admit the signal "
+        "in about one company in twenty and p < 0.01 in about one in a hundred. The largest within-segment z across the 40 companies was 2.2."
+    )
+    st.markdown("#### The optimizer against simple rules on this company")
+    bm = cached_benchmark()
+    show_table(
+        pd.DataFrame(
+            {
+                "Case": bm["case"].map(lambda c: CASE_LABEL.get(c, c)),
+                "Optimizer": bm["optimizer"].map(lambda v: f"{v:.1f}%"),
+                "Rank pods by ARR per rep": bm["arr_per_rep_greedy"].map(lambda v: f"{v:.1f}%"),
+                "Coverage rule": bm["coverage_rule"].map(lambda v: f"{v:.1f}%"),
+            }
+        ).set_index("Case")
+    )
+    st.caption(
+        "Lift in projected new ARR over today. Every plan is scored by the same model, so only the choice of moves "
+        "differs. Both rules stop when the model says the next move adds nothing, which is generous to them."
+    )
+    st.markdown("#### The rejected signal: raw API volume")
+    show_table(
+        pd.DataFrame(
+            {
+                "Scope": [SEG_LABEL.get(s_, s_) for s_ in decoy.index],
+                "Lift": [f"{v:.2f}x" for v in decoy["lift"]],
+                "z": [f"{v:.2f}" for v in decoy["z_score"]],
+                "Accounts with high volume": [f"{v:,.0f}" for v in decoy["n_high"]],
+            }
+        ).set_index("Scope")
+    )
+    st.caption(
+        "Pooled, heavy API users convert more often. Within each segment the lift disappears: AI-native accounts use "
+        "more API and convert slightly better, which makes the pooled lift."
+    )
+
+# --------------------------------------------------------------------------
+# Method and SQL
+# --------------------------------------------------------------------------
+
+with tabs[5]:
+    st.markdown("#### How the numbers are built")
+    st.markdown(
+        """
+- **Data.** A synthetic B2B SaaS company: 50,000 accounts, 49 reps in nine pods, six quarters to a
+  2026-05-15 snapshot, built from seed 42 with three planted problems and two decoys.
+- **SQL.** Staging views type each table, one intermediate view joins them at account grain and three marts
+  measure the funnel, lead quality and pod capacity.
+- **Optimizer.** A mixed-integer program (SciPy’s HiGHS) chooses whole reps moved into and out of each pod and
+  how many Tier 1 leads to route. It maximizes projected new ARR under the deal cap, pod floors, routing supply,
+  a bookings ceiling and the ramp of moved reps.
+- **Bridge.** Three nested solves add one lever at a time: the deal cap, rep moves, then routing.
+- **Range.** 2,000 joint draws of pod win rate, deal size and rep-owned conversion, with the same draws for
+  today and the plan.
+"""
+    )
+    st.markdown("#### With production data I would add")
+    st.markdown(
+        """
+- A randomized routing holdout for a month, to measure how much a rep adds to a Tier 1 lead.
+- Survival models of win rate by pod and deal age, in place of one trailing-365 rate.
+- The cost of moves: recruiting, territory carve-up, account continuity and attrition risk.
+- A second pre-period for the setup diagnosis.
+"""
+    )
     with st.expander("Optimizer formulation"):
         import model.capacity_optimizer as co
 
-        st.code(co.__doc__.strip(), language="text")
-    inspect_sql("03_rep_capacity_model.sql")
+        st.code((co.__doc__ or "").strip(), language="text")
+    for fname in ("01_activation_funnel.sql", "02_pql_scoring.sql", "03_rep_capacity_model.sql"):
+        with st.expander(f"Show the SQL: {fname}"):
+            st.code((SQL_DIR / fname).read_text(), language="sql")
+
+st.html(
+    T.footer(
+        "A synthetic B2B SaaS company with 50,000 accounts and 49 reps, generated from seed 42. Every number here is "
+        "synthetic. Plan limits beyond the five on the workbench are in All assumptions.",
+        LINKS[:3],
+    )
+)

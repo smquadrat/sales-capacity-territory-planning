@@ -1,8 +1,35 @@
 [theme]
 base = "light"
-primaryColor = "#1F3A5F"
-textColor = "#1E2933"
-font = "sans serif"
+primaryColor = "#121417"
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f4f5f6"
+textColor = "#121417"
+linkColor = "#121417"
+borderColor = "#d9dce0"
+font = "Inter, sans-serif"
+headingFont = "Newsreader, serif"
+headingFontWeights = 600
+baseRadius = "4px"
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/inter.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "Newsreader"
+url = "app/static/newsreader.woff2"
+weight = "200 800"
 
 [server]
 headless = true
+enableStaticServing = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[global]
+disableWidgetStateDuplicationWarning = true

@@ -240,7 +240,7 @@ def system_schematic() -> str:
         s.text(dx + 22, dy + 32, title, 16, INK, 700)
         s.lines(dx + 22, dy + 56, body, 13.5, MUTED, 400, 1.45)
         dy += h + 10
-    s.lines(dx, dy + 24, ["Output: Streamlit dashboard,", "sample memo, one-page PDF"], 13.5, MUTED, 500, 1.45)
+    s.lines(dx, dy + 24, ["Output: Streamlit workbench,", "sample memo, one-page PDF"], 13.5, MUTED, 500, 1.45)
 
     # Results on the synthetic test company
     by = top + 20 + BOX_H + 70
@@ -365,7 +365,7 @@ def architecture() -> str:
     # Outputs
     x, w = cols[3]
     outs = [
-        ("Streamlit dashboard", ["3 tabs, sliders that", "re-solve, SQL per tab"]),
+        ("Streamlit workbench", ["6 tabs, inputs that", "re-solve, SQL per mart"]),
         ("Sample memo", ["in the README: plan,", "impact, risks"]),
         ("PDF one-pager", ["QBR summary built", "from model output"]),
     ]
@@ -387,8 +387,8 @@ def architecture() -> str:
     s.text(
         84,
         qy + 62,
-        "39 pytest tests: each finding, every SQL block, optimizer constraints   |   ruff lint and format   |   "
-        "GitHub Actions CI on Python 3.11 and 3.12   |   deterministic, reproducible data",
+        "60 pytest tests: findings, SQL blocks, optimizer, 40-company and null studies   |   "
+        "ruff lint and format   |   CI on Python 3.11 and 3.12   |   deterministic data",
         15,
         INK,
         500,

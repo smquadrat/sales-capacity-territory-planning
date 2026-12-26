@@ -54,9 +54,9 @@
 <text x="902" y="575.0" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">Significance tests, minimum</text>
 <text x="902" y="596.025" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">detectable effect, test sizing</text>
 <rect x="1270" y="170" width="270" height="152" rx="12" fill="#F4F6F8"/>
-<text x="1292" y="210" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1E2933" font-weight="700" text-anchor="start">Streamlit dashboard</text>
-<text x="1292" y="242.0" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">3 tabs, sliders that</text>
-<text x="1292" y="263.025" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">re-solve, SQL per tab</text>
+<text x="1292" y="210" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1E2933" font-weight="700" text-anchor="start">Streamlit workbench</text>
+<text x="1292" y="242.0" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">6 tabs, inputs that</text>
+<text x="1292" y="263.025" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">re-solve, SQL per mart</text>
 <rect x="1270" y="334" width="270" height="152" rx="12" fill="#F4F6F8"/>
 <text x="1292" y="374" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="17" fill="#1E2933" font-weight="700" text-anchor="start">Sample memo</text>
 <text x="1292" y="406.0" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14.5" fill="#5B6875" font-weight="400" text-anchor="start">in the README: plan,</text>
@@ -70,5 +70,5 @@
 <line x1="1218" y1="410" x2="1252" y2="410" stroke="#8A96A3" stroke-width="2.5"/><polygon points="1262,410 1250,403 1250,417" fill="#8A96A3"/>
 <rect x="60" y="680" width="1480" height="84" rx="12" fill="#FFFFFF" stroke="#D5DBE1" stroke-width="1.5"/>
 <text x="84" y="714" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" fill="#5B6875" font-weight="700" text-anchor="start" letter-spacing="1.2">QUALITY GATES</text>
-<text x="84" y="742" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1E2933" font-weight="500" text-anchor="start">39 pytest tests: each finding, every SQL block, optimizer constraints   |   ruff lint and format   |   GitHub Actions CI on Python 3.11 and 3.12   |   deterministic, reproducible data</text>
+<text x="84" y="742" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="15" fill="#1E2933" font-weight="500" text-anchor="start">60 pytest tests: findings, SQL blocks, optimizer, 40-company and null studies   |   ruff lint and format   |   CI on Python 3.11 and 3.12   |   deterministic data</text>
 </svg>

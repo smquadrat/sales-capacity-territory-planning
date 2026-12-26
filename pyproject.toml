@@ -1,7 +1,7 @@
 [project]
 name = "sales-capacity-territory-planning"
-version = "3.0.0"
-description = "DuckDB SQL diagnosis and a SciPy MILP for sales capacity planning, run on a synthetic B2B SaaS company."
+version = "4.0.0"
+description = "Sales capacity planning in DuckDB SQL and a SciPy mixed-integer program: rep moves, lead routing and a setup diagnosis. Synthetic company, checked on 40 regenerated ones. Streamlit app."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -19,6 +19,7 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN"]
 "dashboard.py" = ["ANN", "E501"]  # long f-strings hold report prose
+"ui/theme.py" = ["E501"]  # CSS and HTML templates
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

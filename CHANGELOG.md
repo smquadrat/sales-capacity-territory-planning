@@ -1,5 +1,22 @@
 # Changelog
 
+## v4.0.0
+
+- The app is rebuilt as a workbench: a generated result for the current inputs, the nearest flip (rep-owned
+  conversion where routing stops adding ARR, by bisection), a Try this button, five inputs beside the ARR bridge
+  and the rest in All assumptions. Inputs are saved in the page address. Tables turn into cards on phones.
+- `model/checks.py` reruns the SQL and optimizer on 40 companies rebuilt from other seeds, checks properties on
+  random plan settings and measures the range across Monte Carlo seeds. Results are in
+  `docs/evidence/company_study.csv` and pinned by tests.
+- The shared-dip rule in `01_activation_funnel.sql` now asks for a significant control fall, a fall in every other
+  segment and no segment more than 10 points beyond the control. `decoy_signal_check` reports a z-score per segment.
+  Results on the seed-42 company are unchanged.
+- A null study: 20 companies with the three problems switched off. The analysis reports none of them.
+- Pods that have already met quota get a QUOTA_MET status instead of falling through to OVER_ALLOCATED.
+  The coverage rule treats them as the most covered.
+- `model/narrative.py` builds the app's copy from model output. Tests pin it.
+- Streamlit pinned to 1.68.0 and plotly to 7.2.0, the versions the app is tested on. 60 tests.
+
 ## v3.0.0
 
 - The phased plan reports the share of 2,000 simulations in which the plan beats the current allocation.

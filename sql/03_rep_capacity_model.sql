@@ -14,7 +14,7 @@
 --   whitespace        owned, activated accounts (Step 3 or later) that signed
 --                     up in the trailing 180 days and have no opportunity
 --
--- Pod status: STARVED (< 2.5x), BALANCED (2.5x-4.5x), OVER_ALLOCATED (> 4.5x)
+-- Pod status: STARVED (< 2.5x), BALANCED (2.5x-4.5x), OVER_ALLOCATED (> 4.5x), QUOTA_MET (no quota left)
 -- =============================================================================
 
 -- name: rep_capacity_base
@@ -169,7 +169,10 @@ SELECT
     ROUND(opp_load_pct, 4)                                                     AS opp_load_pct,
     ROUND(median_won_acv_usd, 0)                                               AS median_won_acv_usd,
     whitespace_accounts,
+    -- A pod that has already met its quota has no remaining quota, so coverage is undefined.
+    -- It gets its own status instead of falling through to OVER_ALLOCATED.
     CASE
+        WHEN pipeline_coverage IS NULL THEN 'QUOTA_MET'
         WHEN pipeline_coverage < 2.5  THEN 'STARVED'
         WHEN pipeline_coverage <= 4.5 THEN 'BALANCED'
         ELSE 'OVER_ALLOCATED'

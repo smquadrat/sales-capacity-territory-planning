@@ -30,18 +30,18 @@ TRANSFER_RAMP_CURVE: tuple[float, ...] = (0.60, 0.85, 1.00)
 RAMPING_CURVE: tuple[float, ...] = (0.50, 0.80, 1.00)
 
 MODEL_LIMITATIONS: tuple[str, ...] = (
-    "Pipeline: each quarter is scored on the current open book, whitespace and PQL queue. New headcount doesn't "
-    "create pipeline beyond whitespace sourcing.",
-    "Individual reps: a moved rep is assumed to reach the new pod's average win rate (trailing 365 days) once "
-    "ramped. If the reps who move are below average, the gain is overstated.",
-    "Cost of moves: recruiting cost, territory carve-up, account continuity and attrition risk from reassignment "
-    "are outside the objective.",
-    "Overloaded reps: work beyond SLA is valued at half the pod win rate. The data doesn't show the real curve, "
-    "so the sensitivity panel varies it.",
-    "Routing selection: the AE-owned vs nurture gap among Tier 1 accounts may partly reflect which accounts AEs "
+    "Pipeline: each quarter is scored on the current open book, whitespace and lead queue. New reps don’t create "
+    "pipeline beyond sourcing whitespace.",
+    "Individual reps: a moved rep is assumed to reach the new pod’s average win rate (trailing 365 days) once ramped. "
+    "If the reps who move are below average, the gain is overstated.",
+    "Cost of moves: recruiting cost, territory carve-up, account continuity and attrition risk from reassignment are "
+    "outside the objective.",
+    "Overloaded reps: work past the deal cap is valued at half the pod win rate. The data doesn’t show the real curve, "
+    "so the sensitivity analysis varies it.",
+    "Routing selection: the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts reps "
     "chose. A routing holdout would settle it.",
-    "Later quarters: hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the chosen "
-    "plan. Nothing is optimized across quarters.",
+    "Later quarters: hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the chosen plan. "
+    "Nothing is optimized across quarters.",
 )
 
 
