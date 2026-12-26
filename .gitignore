@@ -5,3 +5,5 @@ __pycache__/
 data/*.duckdb
 data/*.duckdb.wal
 .streamlit/secrets.toml
+data/*.tmp
+data/*.tmp.wal

@@ -29,6 +29,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import os
+import threading
 from pathlib import Path
 
 import duckdb
@@ -628,9 +630,12 @@ def generate(db_path: Path = DEFAULT_DB, seed: int = SEED) -> Path:
 
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    if db_path.exists():
-        db_path.unlink()
-    con = duckdb.connect(str(db_path))
+    # Build into a file of this process and thread, then move it into place in one step,
+    # so two first-time visitors building at once never write to the same database.
+    tmp_path = db_path.with_name(f"{db_path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+    con = duckdb.connect(str(tmp_path))
     try:
         for name, df in [("reps", reps), ("accounts", accounts), ("product_events", events), ("opportunities", opps)]:
             con.register("df_view", df)
@@ -642,6 +647,7 @@ def generate(db_path: Path = DEFAULT_DB, seed: int = SEED) -> Path:
         con.execute("CHECKPOINT")
     finally:
         con.close()
+    os.replace(tmp_path, db_path)
     return db_path
 
 

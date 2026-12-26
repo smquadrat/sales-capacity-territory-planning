@@ -11,6 +11,7 @@ when the sliders in the third tab move.
 from __future__ import annotations
 
 import importlib.util
+import threading
 from pathlib import Path
 
 import pandas as pd
@@ -98,13 +99,21 @@ def fmt_table(df: pd.DataFrame, usd_cols=(), pct_cols=()) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 
+@st.cache_resource
+def _warehouse_lock() -> threading.Lock:
+    # One lock for every session in this process, so the warehouse is built once.
+    return threading.Lock()
+
+
 def ensure_warehouse() -> Path:
     if not Path(DB_PATH).exists():
-        spec = importlib.util.spec_from_file_location("generate_synthetic_gtm", GENERATOR_PATH)
-        generator = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(generator)
-        with st.spinner("Building synthetic warehouse (first run, about 5 seconds)..."):
-            generator.generate(DB_PATH)
+        with _warehouse_lock():
+            if not Path(DB_PATH).exists():
+                spec = importlib.util.spec_from_file_location("generate_synthetic_gtm", GENERATOR_PATH)
+                generator = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(generator)
+                with st.spinner("Building synthetic warehouse (first run, about 5 seconds)..."):
+                    generator.generate(DB_PATH)
     return Path(DB_PATH)
 
 
