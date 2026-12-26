@@ -15,12 +15,12 @@ The SQL measures funnel conversion, lead quality and territory load. A mixed-int
 to choose rep moves and routing volume. Scenario runs then re-solve the plan under different assumptions.
 
 All data is synthetic: a 50,000-account B2B SaaS company generated from seed 42, with three problems and
-two decoys planted in it. The model found all three problems and ignored both decoys. The
+two decoys planted in it. The analysis recovers all three and rejects both decoys. The
 [recovery check](#recovery-check-planted-vs-found) compares each planted value with what the SQL reported.
 
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
-$0.25M to $2.45M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Once moved reps are fully ramped, the optimized plan lifts
+$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Once moved reps are fully ramped, the optimized plan lifts
 ARR 14.2% against 9.6% for a coverage-based rule ([details](#optimizer-vs-simple-rules)). These figures describe
 the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
@@ -271,8 +271,9 @@ about $386K a quarter once ramped. Compare with fully loaded AE cost before appr
 ### Risks
 
 - **Routed PQL conversion:** the largest sensitivity. If AEs convert routed Tier 1 accounts 20% worse than
-  today's AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. Run routing as a
-  randomized holdout for the first month.
+  today's AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If AE-owned
+  conversion fell to about 40%, against 29.9% for self-serve, routing would add nothing and the plan would
+  still gain $0.39M from the deal cap and the rep moves. Run routing as a randomized holdout for the first month.
 - **Ramp speed:** the Q+1 gain ranges from $0.86M (40% first-quarter productivity) to $1.89M (80%).
 - **Model scope:** see [What the model ignores](#what-the-model-ignores).
 
