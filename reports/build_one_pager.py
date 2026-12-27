@@ -265,7 +265,7 @@ def build(out: Path = OUT) -> Path:
             "A mixed-integer program (scipy.optimize.milp, HiGHS) chooses integer rep moves and PQL routing to "
             "maximize projected Closed-Won ARR within the headcount budget, per-rep SLA cap, coverage floors, "
             "PQL supply and quota ceilings, with moved reps at 60% productivity. "
-            "Today's overflow beyond SLA is scored at half the pod win rate.",
+            "Today, work past each pod's rated capacity is scored at half the pod win rate.",
             body,
         ),
     ]

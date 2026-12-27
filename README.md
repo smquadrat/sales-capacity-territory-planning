@@ -22,10 +22,9 @@ one draw of the data ([company study](#company-study-40-regenerated-companies)).
 
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
-$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads. Solved with moved reps at full productivity, the plan lifts
-ARR 14.2% against 9.6% for a coverage-based rule ([details](#optimizer-vs-simple-rules)). That solve moves 9 reps.
-Holding this quarter's 7 moves fixed instead, the gain reaches $1.50M by the third quarter. On all 40 regenerated
-companies the optimizer is never beaten by either simple rule. These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
+$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads.
+Holding this quarter's 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
+simple rule beats the optimizer on any of the 40 regenerated companies ([details](#optimizer-vs-simple-rules)). These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
 The capacity example in my essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
 comes from this model. [A short summary of the model](https://sebastianquadrat.com/work/#territory) is on my website.
@@ -156,9 +155,9 @@ rules were fixed:
 
 The SQL's thresholds are now frozen. If a rule changes again, the change will be reported on fresh seeds.
 
-Why p < 0.01 for the decoy: only a positive lift counts, so each segment is a one-sided test. With two segments
-per company, p < 0.05 would wrongly admit the signal in about one company in twenty and p < 0.01 in about one in a
-hundred. The bar was set before any segment z-score had been computed. The largest within-segment z across the 40
+Why z >= 2.58 for the decoy: that is p < 0.01 on a two-sided test, but only a positive lift counts, so a segment
+with no real effect clears it about one time in 200. With two segments per company, the signal is wrongly admitted
+in about one company in a hundred. At z >= 1.96 (p < 0.05 two-sided) it would be about one company in twenty. The bar was set before any segment z-score had been computed. The largest within-segment z across the 40
 companies was 2.2.
 
 What the study does not test: the 40 companies share the generator's structure, so they test robustness to
@@ -212,8 +211,8 @@ The app, optimizer, PDF and tests all read from the same SQL files. Architecture
 
 The current state is scored with the same value model as the plan, so the reported gain is like for like. Today's
 reps are scored at their rated capacity, so a new deal-cap policy changes the plan, never the baseline.
-Current reps can carry work beyond their SLA at a lower win rate. The plan treats the SLA as a hard cap, so it
-can't add ARR by overloading reps.
+Today, deals past a pod's rated capacity count at half the win rate. The plan treats the deal cap as a hard limit,
+so it can't add ARR by overloading reps.
 
 ### Optimization model
 
@@ -238,7 +237,6 @@ can't add ARR by overloading reps.
 difference is how the moves were chosen. Lifts are projected quarterly ARR over the current state.
 
 - **Coverage rule:** move reps from the territory with the most pipeline coverage to the one with the least.
-  This is what most RevOps teams do.
 - **ARR-per-rep greedy** ("simple ranking" on the social preview): rank territories once by ARR per rep and
   move reps from the bottom to the top.
 - **Local search:** after every move, try every one-rep move and keep the best.
@@ -356,7 +354,7 @@ self-serve setup flow.
 
 | Step | Projected quarterly ARR |
 |------|------------------------:|
-| Current state (overflow beyond SLA closes at half win rate) | $17.87M |
+| Current state (work past rated capacity counts at half the win rate) | $17.87M |
 | Enforce SLA cap | -$0.75M |
 | Reallocate 7 AEs | +$1.14M |
 | Route 196 Tier 1 PQLs | +$0.90M |
