@@ -58,8 +58,8 @@ def test_result_line_at_defaults(base):
     line = result_line(n)
     assert line.sentence == (
         "The model moves 7 of 49 reps and routes 196 of 326 routable Tier 1 leads. Projected new ARR for Q3 2026 "
-        "rises $1.29M (7.2%), with a P10 to P90 range of $0.25M to $2.45M. The $905K routing step rests on "
-        "rep-owned conversion, an assumption to test with a holdout."
+        "rises $1.29M (7.2%), with a P10 to P90 range of $0.25M to $2.45M. Routing adds up to $905K, an upper "
+        "bound until a holdout measures how well reps convert leads they did not choose."
     )
     assert line.chip == "" and line.tone == "ok"
 
@@ -79,7 +79,7 @@ def test_numbers_in_the_line_come_from_the_model(base):
 def test_bridge_in_thousands_sums_exactly(base):
     _, r, _ = base
     b = bridge_thousands(r)
-    assert b == [("Current", 17870), ("Deal cap", -751), ("Move reps", 1138), ("Route leads", 905), ("Plan", 19162)]
+    assert b == [("Today", 17870), ("Deal cap", -751), ("Move reps", 1138), ("Route leads", 905), ("Plan", 19162)]
     assert b[0][1] + sum(v for _, v in b[1:4]) == b[4][1]
 
 
@@ -191,7 +191,37 @@ def _res(at) -> str:
     return " ".join(h.proto.body for h in at.html if "wb-res" in h.proto.body)
 
 
-def test_app_runs_try_this_undo_reset_and_page_address():
+def test_baseline_does_not_move_with_the_deal_cap(inputs):
+    base = optimize(inputs, OptimizerSettings()).baseline.arr
+    for cap in (10, 18, 40):
+        r = optimize(inputs, OptimizerSettings(max_opps_per_rep=cap))
+        assert r.baseline.arr == pytest.approx(base)
+        assert r.waterfall["arr_usd"].iloc[0] + r.waterfall["arr_usd"].iloc[1:4].sum() == pytest.approx(r.optimized.arr)
+
+
+def test_routing_fills_the_plan_from_the_top_of_the_queue(base, tmp_path_factory):
+    from model import run_sql_file
+    from model.scenarios import routing_fill
+
+    _, r, _ = base
+    c = duckdb.connect(str(gen.generate(tmp_path_factory.mktemp("q") / "gtm.duckdb")), read_only=True)
+    try:
+        p = run_sql_file(c, "02_pql_scoring.sql")
+    finally:
+        c.close()
+    f = routing_fill(p["unassigned_tier1_queue"], p["threshold_curve"], r.pql_routed)
+    assert f == {"routable": 326, "routed": 196, "lowest_score": 95, "precision": 0.4201, "top_precision": 0.4249}
+    none = routing_fill(p["unassigned_tier1_queue"], p["threshold_curve"], 0.0)
+    assert none["routed"] == 0 and none["lowest_score"] is None
+
+
+def _all_text(at) -> str:
+    return " ".join(
+        [h.proto.body for h in at.html] + [m.proto.body for m in at.markdown] + [c.proto.body for c in at.caption]
+    )
+
+
+def test_app_runs_every_tab_and_reset():
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
 
@@ -199,24 +229,38 @@ def test_app_runs_try_this_undo_reset_and_page_address():
     at = AppTest.from_file(app, default_timeout=240).run()
     assert not at.exception
     before = _res(at)
+    text = _all_text(at)
+    # The plan sentence carries the range and the routing upper bound. The gain carries the share of draws.
     assert "moves 7 of 49 reps" in before and "rises $1.29M (7.2%)" in before
-    next(b for b in at.button if b.label.startswith("Try this")).click().run()
-    assert not at.exception and "routes no leads" in _res(at)
-    note = " ".join(h.proto.body for h in at.html if "for this test" in h.proto.body)
-    assert "changed from 60.5 to 39.0" in note and "rises $387K over today" in note
-    assert "Reps moved: 7 before, 6 now." in note
-    shown_all = " ".join([h.proto.body for h in at.html] + [m.proto.body for m in at.markdown])
-    assert "The plan routes no leads under these inputs" in shown_all
-    next(b for b in at.button if b.label == "Undo").click().run()
-    assert _res(at) == before
-    at.number_input(key="sla").set_value(20).run()
-    changed = _res(at)
-    assert changed != before
-    fresh = AppTest.from_file(app, default_timeout=240)
-    fresh.query_params["sla"] = "20"
-    fresh.run()
-    assert not fresh.exception and _res(fresh) == changed
+    assert "with a P10 to P90 range of $0.25M to $2.45M" in before
+    assert "Routing adds up to $905K, an upper bound" in before
+    assert "above today in 95% of 2,000 draws" in text and "top scores down to 95" in text
+    # Each move says why, with the numbers the talk track uses.
+    assert "Mid-Market East: 190% of rated load, 13% win rate on a $36K median deal" in text
+    assert "Enterprise East: 3.2x pipeline coverage, 28% win rate on a $121K median deal" in text
+    assert "Q3 2026 new ARR" in text
+    assert "AI-native West: 1.8x pipeline coverage" in text
+    assert "moves 1 to 3 reps toward untouched Enterprise accounts, a 2.2% to 5.5% gain" in text
+    assert "labelled the year-end dip in 33" in text and "Rolling out the moves" in text
+    # A tighter deal cap changes the plan and the settings line, never today's number.
+    at.number_input(key="sla").set_value(10).run()
+    assert "Deal cap 10 per rep" in _res(at) and "from $17.87M today" in _all_text(at)
+    # Reset returns to the first-load state.
     next(b for b in at.button if b.label == "Reset").click().run()
     assert _res(at) == before
-    shown = " ".join([h.proto.body for h in at.html] + [m.proto.body for m in at.markdown])
+    # The other tabs render when opened.
+    at.session_state["tab"] = "How the problems were found"
+    at.run()
+    shown = _all_text(at)
+    assert not at.exception and "326 routable" in shown and "rejected the API signal in all 20" in shown
+    assert "The dark part is the 196 the plan routes" in shown and "within AI-native" in shown
+    import json as _json
+
+    routing = _json.loads(at.get("plotly_chart")[-1].proto.spec)["data"]
+    assert [t["name"] for t in routing] == ["Routed", "Left in nurture"]
+    assert max(routing[0]["y"]) == 196
+    at.session_state["tab"] = "Method"
+    at.run()
+    shown = _all_text(at)
+    assert not at.exception and "Choices built in" in shown and "Where the model stops" in shown
     assert "OVER_ALLOCATED" not in shown and "Stainless" not in shown

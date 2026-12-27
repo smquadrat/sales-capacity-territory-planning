@@ -345,7 +345,11 @@ class TestOptimizer:
         assert res.optimized.pods["headcount"].sum() == budget
         assert (res.optimized.pods["utilization_pct"] <= 1.0 + 1e-6).all()
         assert (res.optimized.pods["sla_cap_per_rep"] <= sla).all()
-        if budget_delta >= 0:
+        # Moves and routing never subtract from the capped plan. Against today's baseline, which is scored at
+        # rated capacity, a cap well below rated capacity can cost more than they add.
+        w = res.waterfall["arr_usd"]
+        assert w.iloc[2] >= -50 and w.iloc[3] >= -50
+        if budget_delta >= 0 and sla >= 25:
             assert res.optimized.arr > res.baseline.arr
 
     def test_zero_capture_routes_nothing(self, inputs):

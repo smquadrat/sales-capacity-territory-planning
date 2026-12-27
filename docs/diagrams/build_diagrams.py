@@ -365,7 +365,7 @@ def architecture() -> str:
     # Outputs
     x, w = cols[3]
     outs = [
-        ("Streamlit workbench", ["6 tabs, inputs that", "re-solve, SQL per mart"]),
+        ("Streamlit workbench", ["3 tabs, inputs that", "re-solve the plan"]),
         ("Sample memo", ["in the README: plan,", "impact, risks"]),
         ("PDF one-pager", ["QBR summary built", "from model output"]),
     ]
@@ -387,7 +387,7 @@ def architecture() -> str:
     s.text(
         84,
         qy + 62,
-        "60 pytest tests: findings, SQL blocks, optimizer, 40-company and null studies   |   "
+        "62 pytest tests: findings, SQL blocks, optimizer, 40-company and null studies   |   "
         "ruff lint and format   |   CI on Python 3.11 and 3.12   |   deterministic data",
         15,
         INK,

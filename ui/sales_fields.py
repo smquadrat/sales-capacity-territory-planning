@@ -26,7 +26,8 @@ FIELDS: tuple[Field, ...] = (
         10,
         40,
         1,
-        help="Work past this many open deals converts at half the win rate. The cap sheds it before reps move.",
+        help="The plan holds every rep to this many open deals and drops work past it. Today is valued at rated "
+        "capacity, so changing the cap never moves today’s number.",
     ),
     Field(
         "capture",

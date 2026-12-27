@@ -24,6 +24,11 @@ SERIF = "Newsreader, Georgia, serif"
 
 CSS = f"""
 <style>
+/* Streamlit's own header sits over the top 60 px. On Community Cloud it is opaque and hid the byline. */
+header[data-testid="stHeader"] {{ display: none; }}
+/* Segmented controls wrap instead of truncating a label at narrow widths. */
+[data-testid="stButtonGroup"] {{ flex-wrap: wrap; }}
+[data-testid="stButtonGroup"] button p {{ white-space: nowrap; overflow: visible; text-overflow: clip; }}
 .stMainBlockContainer {{ padding: 1.25rem 2.5rem 3rem; max-width: 1240px; }}
 .stMainBlockContainer [data-testid="stVerticalBlock"] {{ gap: 0.6rem; }}
 button[kind="tertiary"] p {{ text-decoration: underline; text-underline-offset: 3px; font-size: 14px; }}
@@ -85,6 +90,8 @@ h2, h3, h4 {{ margin-top: 0.4rem; }}
 .wb-card dt {{ color: {MUTED}; margin: 0; padding: 0; }}
 .wb-card dd {{ margin: 0; }}
 @media (max-width: 640px) {{
+  /* Where the key numbers and chart sit beside the inputs, show them first on a phone. */
+  [data-testid="stHorizontalBlock"]:has(.wb-kpis) {{ flex-direction: column-reverse; }}
   .wb-tbl {{ display: none; }}
   .wb-cards {{ display: block; }}
   .stMainBlockContainer {{ padding: 0.75rem 1rem 2rem; }}

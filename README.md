@@ -32,6 +32,28 @@ comes from this model. [A short summary of the model](https://sebastianquadrat.c
 
 ![System overview](docs/diagrams/system_schematic.png)
 
+## The app
+
+[![The app's first screen: the plan sentence, the evidence line, four numbers and the steps from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
+
+The first screen of the [live app](https://sales-capacity-planning.streamlit.app/) at default settings. Every number
+is synthetic. The app may take a minute to wake if nobody has opened it recently.
+
+**What it aims to show.** Where reps and leads go can matter as much as how many reps a team has. The app plans one
+quarter for a synthetic company with known problems and separates the part of the gain that is solid from the part
+that rests on an assumption a test still has to check.
+
+**How to read it.** The plan sentence gives the reps moved, the leads routed and the projected gain with its P10 to
+P90 range. Routing is labelled an upper bound because reps chose which leads to own. The line below it says how
+often the analysis found the planted problems on 40 regenerated companies. The four numbers are projected new ARR,
+the gain, reps moved and leads routed. The chart walks from today to the plan: the deal cap costs $751K, the moves
+add $1,138K and routing adds up to $905K. Below it, each move comes with its reason.
+
+**Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today's
+$17.87M stays put while the plan moves. **How the problems were found** sets each planted problem against what the
+SQL reported. **Method** has the objective, the choices built in and where the model stops. [App details](#app-details)
+lists every input and tab.
+
 ## Data
 
 `data/generate_synthetic_gtm.py` builds the company with seed 42 and a snapshot date of 2026-05-15, so every
@@ -44,7 +66,7 @@ or customer data is used.
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python data/generate_synthetic_gtm.py   # builds data/gtm.duckdb
-pytest -v                               # 60 tests
+pytest -v                               # 62 tests
 streamlit run dashboard.py              # the workbench app; builds the warehouse if missing
 python -m model.checks                  # company and null studies, property checks, range stability (about three minutes)
 ```
@@ -188,7 +210,8 @@ flowchart TD
 The app, optimizer, PDF and tests all read from the same SQL files. Architecture diagram:
 [docs/diagrams/architecture.png](docs/diagrams/architecture.png).
 
-The current state is scored with the same value model as the plan, so the reported gain is like for like.
+The current state is scored with the same value model as the plan, so the reported gain is like for like. Today's
+reps are scored at their rated capacity, so a new deal-cap policy changes the plan, never the baseline.
 Current reps can carry work beyond their SLA at a lower win rate. The plan treats the SLA as a hard cap, so it
 can't add ARR by overloading reps.
 
@@ -227,13 +250,15 @@ difference is how the moves were chosen. Lifts are projected quarterly ARR over 
 | Moved reps at 40% | 4.8% | 4.8% | 3.1% |
 | 4 extra hires | 12.2% | 9.6% | 9.6% |
 | Coverage floor at 40% | 9.0% | 6.9% | 6.3% |
-| SLA cap of 18 opps per rep | 7.9% | 6.4% | 4.4% |
+| Deal cap of 18 opps per rep | 1.2% | -0.2% | -2.1% |
 
 Both rules stop when the model says the next move adds nothing, which is generous to them. Without the model
-they would have no stopping signal.
+they would have no stopping signal. With a deal cap of 18, enforcing the cap costs more than the moves add, because
+today's allocation is scored at each rep's rated capacity: the optimizer still gains 1.2% where both rules lose.
 
 Most of the value comes from the diagnosis. At default settings, routing the high-value leads and enforcing the
-SLA cap with no rep moves adds 2.3 points. Rep moves add the other 5.0. The SQL also produces the per-territory
+SLA cap with no rep moves adds 2.3 points. Rep moves add the other 5.0. The app's bridge adds the levers in a
+different order (cap, then moves, then routing), so its steps differ while the 7.2% total is the same. The SQL also produces the per-territory
 economics that the ARR-per-rep greedy ranks on, which is why it gets close at default settings. It falls short
 when limits shift: faster ramp, new hires or a looser floor leave it 2 to 7 points behind. The coverage rule
 trails by 1.5 points or more in every case.
@@ -257,11 +282,16 @@ A second company generated with seed 7 shows the same pattern: 12.4% for the opt
   test detects a 7.1-point lift (alpha 0.05, power 0.80). A 5-point lift needs 9 weeks. Restoring the prior rate
   would be a 24-point lift.
 
-### Lead routing cutoff
+### Lead routing
 
 The PQL score adds developer breadth (35 points), API momentum (35) and AI-native fit (30). An account is Tier 1
-only when all three PQL gates hold. The routing cutoff is the lowest score whose unassigned queue fits the
-AI-native AE slots left in the optimized plan, with precision above 30%. At default settings that is 196 slots, because the plan takes up to 60% of the 326 recent Tier 1 leads with no AE. The cutoff is 100, the top score, which sends 166 of those leads. The next cutoff, 95, would send 286. The projected gain assumes all 196 slots are filled, so the other 30 leads would have to score below 100. Of all 1,045 leads that have reached the top score, 42.5% converted, against 19.0% of all 12,416 scored leads. Those 1,045 account for 18.8% of conversions. Routing all 326 recent Tier 1 leads with no AE (cutoff 85) would mean 130 more leads than the 196 slots. Lifting the 60% limit would cover about 70 of them with the same headcount. The other 60 or so, mostly in the West, are the case for adding AI-native headcount.
+only when all three PQL gates hold. At default settings 326 recent Tier 1 leads have no AE. The plan may route up
+to 60% of them (196) and routes 196. They are the top 196 of the queue, ranked by score and then API growth, which
+reaches down to a score of 95. All scored leads at or above 95 converted at 42.0%, against 42.5% at the top score of
+100, so valuing every routed lead at the Tier 1 rate is a fair stand-in. Of all 12,416 scored leads, 19.0%
+converted. Routing all 326 would mean 130 more leads than the 196 slots. Lifting the 60% limit would cover about 70
+of them with the same headcount. The other 60 or so, mostly in the West, are the case for adding AI-native
+headcount.
 
 ## What the model ignores
 
@@ -273,8 +303,8 @@ The same list is in `MODEL_LIMITATIONS` in `model/scenarios.py` and in the app.
   ramped. If the reps who move are below average, the gain is overstated.
 - **Cost of moves:** recruiting cost, territory carve-up, account continuity and attrition risk from
   reassignment are outside the objective.
-- **Overloaded reps:** work past the deal cap is valued at half the pod win rate. The data doesn't show the real
-  curve, so the sensitivity analysis varies it.
+- **Overloaded reps:** today, work past a pod's rated capacity is valued at half the pod win rate. The plan drops
+  work past the deal cap. The data doesn't show the real curve, so the sensitivity analysis varies the rate.
 - **Routing selection:** the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts
   reps chose. A routing holdout would settle it.
 - **Later quarters:** hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the
@@ -390,24 +420,26 @@ layers before running a mart, so every file runs on a fresh connection. Every ra
 | `02_pql_scoring.sql` | `tier_lift`, `threshold_curve`, `decoy_signal_check` | additive 0-100 score, `PERCENT_RANK`, cumulative precision / recall windows, stratified lift |
 | `03_rep_capacity_model.sql` | `rep_capacity`, `pod_capacity` | QTD remaining quota, trailing-365 win rate, opp load vs rated capacity, whitespace, status bands |
 
-### App
+### App details
 
-The first tab is a workbench. It opens on a generated result for the current inputs, the nearest change that
-would flip it (the rep-owned conversion at which routing stops adding ARR, found by bisection in at most 12
-solves) and a Try this button. Five inputs sit beside the ARR bridge: the deal cap, the share of leads routed,
-rep-owned and self-serve conversion and moved-rep productivity. The rest are in All assumptions. Workbench inputs
-are saved in the page address, so a link reopens the same case. Below are the planted problems and decoys with the
-company study's counts, then how the model works, how it is checked and the choices built in.
+**Plan** opens on the plan sentence
+(reps moved, leads routed, the projected gain with its P10 to P90 range and the routing upper bound), the nearest
+change that would flip it (the rep-owned conversion at which routing stops adding ARR, found by bisection in at most
+12 solves), an evidence line with its caveat, four numbers and a chart of the three bridge steps and the net change.
+Five inputs sit beside it: the deal cap, the share of leads routed, rep-owned and self-serve conversion and moved-rep
+productivity. The rest are in All assumptions. The result says when any of them has changed. Below are the
+moves, each with its reason, the null-company caveat and the rules for rolling the moves out. **How the problems
+were found** has the planted problems and decoys against what the SQL reported, the setup break with both control
+segments and the routing count from routable leads to the leads routed. **Method** has the objective and
+constraints, the choices built in, what the checks show and where the model stops. The pod table, hiring, the
+three-quarter ramp, sensitivity, the benchmark, the routable queue and the SQL are in this README and the code.
 
-The other tabs: **Lead routing** (the routable window, the cutoff against the plan's slots and the queue as a
-download), **Pods and moves** (the pod table with a reconciling self-serve row, moves, hiring, sensitivity and the
-three-quarter ramp), **Setup diagnosis** (the diff-in-diff, the z-tests and the test plan), **Model checks**
-(the company study, the two revised rules, the optimizer against simple rules and the rejected API signal) and
-**Method and SQL**.
+The case is dated: it plans Q3 2026 from a 2026-05-15 snapshot. Inputs are not saved in the page address, so a
+copied link always opens the default case. Reset returns to the first screen. Only the open tab is computed.
 
 ### Tests
 
-`pytest -v` runs 60 tests covering:
+`pytest -v` runs 62 tests covering:
 
 - deterministic generation, schema and integrity
 - layer builds and every mart block
@@ -419,8 +451,8 @@ three-quarter ramp), **Setup diagnosis** (the diff-in-diff, the z-tests and the 
 - the optimizer against the coverage rule and the ARR-per-rep greedy
 - the evidence constants against docs/evidence/company_study.csv, three regenerated companies against their rows,
   the range across Monte Carlo seeds and property checks on random plan settings
-- the generated result line, flip and Try this against the model, edge cases, voice rules and a headless run of
-  the app with Try this, Undo, Reset and the page address
+- the generated result line and flip against the model, edge cases, voice rules and a headless run of the app
+  with every tab and Reset
 
 CI also runs `ruff check` and `ruff format --check`.
 

@@ -109,7 +109,7 @@ def bridge_thousands(result: OptimizationResult) -> list[tuple[str, int]]:
     start = whole(w[0] / 1e3)
     steps = [whole(v / 1e3) for v in w[1:4]]
     return [
-        ("Current", start),
+        ("Today", start),
         ("Deal cap", steps[0]),
         ("Move reps", steps[1]),
         ("Route leads", steps[2]),
@@ -152,8 +152,8 @@ def result_line(n: PlanNumbers) -> ResultLine:
         tone, chip = "edge", ""
     if n.route_step > 0.5:
         third = (
-            f" The {money(n.route_step)} routing step rests on rep-owned conversion, "
-            "an assumption to test with a holdout."
+            f" Routing adds up to {money(n.route_step)}, an upper bound until a holdout measures how well reps "
+            "convert leads they did not choose."
         )
     else:
         third = ""

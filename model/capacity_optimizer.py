@@ -48,7 +48,7 @@ optimized plan is solved with the SLA as a hard cap (ov_p = 0).
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import duckdb
@@ -419,6 +419,13 @@ def _move_list(pod_plan: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(moves, columns=["from_pod", "to_pod", "reps"])
 
 
+def today_settings(inputs: OptimizerInputs, settings: OptimizerSettings) -> OptimizerSettings:
+    """Settings for scoring today's allocation. Reps work today at their rated capacity, so a new
+    deal-cap policy changes the plan, never the baseline it is measured against."""
+    rated = int(np.ceil(inputs.pods["rated_capacity_per_rep"].max()))
+    return replace(settings, max_opps_per_rep=max(settings.max_opps_per_rep, rated))
+
+
 def optimize(inputs: OptimizerInputs, settings: OptimizerSettings | None = None) -> OptimizationResult:
     """Score the current state, then solve the optimal plan and an ARR bridge.
 
@@ -427,7 +434,13 @@ def optimize(inputs: OptimizerInputs, settings: OptimizerSettings | None = None)
     """
     s = settings or OptimizerSettings()
     baseline = solve_scenario(
-        inputs, s, name="Current state", reallocate=False, route_pql=False, enforce_sla=False, descriptive=True
+        inputs,
+        today_settings(inputs, s),
+        name="Current state",
+        reallocate=False,
+        route_pql=False,
+        enforce_sla=False,
+        descriptive=True,
     )
     sla_only = solve_scenario(inputs, s, name="SLA enforced", reallocate=False, route_pql=False, enforce_sla=True)
     realloc = solve_scenario(inputs, s, name="Reallocated", reallocate=True, route_pql=False, enforce_sla=True)

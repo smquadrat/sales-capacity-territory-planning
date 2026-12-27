@@ -22,6 +22,7 @@ from model.capacity_optimizer import (
     ScenarioResult,
     optimize,
     solve_scenario,
+    today_settings,
 )
 
 # Productivity of moved or newly hired reps by quarter after the move, plus
@@ -36,8 +37,8 @@ MODEL_LIMITATIONS: tuple[str, ...] = (
     "If the reps who move are below average, the gain is overstated.",
     "Cost of moves: recruiting cost, territory carve-up, account continuity and attrition risk from reassignment are "
     "outside the objective.",
-    "Overloaded reps: work past the deal cap is valued at half the pod win rate. The data doesn’t show the real curve, "
-    "so the sensitivity analysis varies it.",
+    "Overloaded reps: today, work past a pod’s rated capacity is valued at half the pod win rate. The plan drops work "
+    "past the deal cap. The data doesn’t show the real curve, so the sensitivity analysis varies the rate.",
     "Routing selection: the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts reps "
     "chose. A routing holdout would settle it.",
     "Later quarters: hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the chosen plan. "
@@ -192,7 +193,13 @@ def phased_plan(
     for q, (t_ramp, r_ramp) in enumerate(zip(TRANSFER_RAMP_CURVE, RAMPING_CURVE, strict=False), start=1):
         s = replace(settings, transfer_ramp=t_ramp, ramping_factor=r_ramp)
         base = solve_scenario(
-            inputs, s, name=f"Q{q} current", reallocate=False, route_pql=False, enforce_sla=False, descriptive=True
+            inputs,
+            today_settings(inputs, s),
+            name=f"Q{q} current",
+            reallocate=False,
+            route_pql=False,
+            enforce_sla=False,
+            descriptive=True,
         )
         plan = solve_scenario(
             inputs, s, name=f"Q{q} plan", reallocate=True, route_pql=True, enforce_sla=True, fixed_moves=moves
@@ -241,3 +248,26 @@ def choose_routing_cutoff(curve: pd.DataFrame, capacity: float, min_precision: f
     if ok.empty:
         return curve.sort_values("score_cutoff", ascending=False).iloc[0]
     return ok.sort_values("score_cutoff").iloc[0]
+
+
+def routing_fill(queue: pd.DataFrame, curve: pd.DataFrame, routed: float, window_days: int = 180) -> dict:
+    """Fill the plan's routing slots from the top of the recent queue.
+
+    The queue is ranked by score, then API growth. The plan routes ``routed`` leads, so the
+    top ones in the window go to reps. Returns how many, the lowest score reached and the
+    conversion of all scored leads at or above that score.
+    """
+    recent = queue[queue["days_since_signup"] <= window_days].sort_values("queue_rank")
+    n = min(int(round(routed)), len(recent))
+    if n == 0:
+        return dict(routable=len(recent), routed=0, lowest_score=None, precision=None, top_precision=None)
+    lowest = int(recent.iloc[n - 1]["pql_score"])
+    at = curve[curve["score_cutoff"] <= lowest].sort_values("score_cutoff", ascending=False).iloc[0]
+    top = curve.sort_values("score_cutoff", ascending=False).iloc[0]
+    return dict(
+        routable=len(recent),
+        routed=n,
+        lowest_score=lowest,
+        precision=float(at["precision"]),
+        top_precision=float(top["precision"]),
+    )

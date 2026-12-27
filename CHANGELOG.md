@@ -1,5 +1,21 @@
 # Changelog
 
+## v4.1.0: One question, one screen
+
+- The app answers one question: where should next quarter's reps and leads go? Three tabs: Plan, How the problems
+  were found and Method.
+- Plan: the plan sentence carries the P10 to P90 range and says the routing step is an upper bound until a holdout
+  measures rep-owned conversion. The gain shows the share of 2,000 draws above today. The bridge is now a chart of
+  the three steps and the net change from zero, with today's total in the subtitle. Each rep move says why, using
+  the pod's load, coverage and win rate. The null-company caveat and three rollout rules sit under the moves.
+- Today's allocation is scored at each rep's rated capacity, so a new deal cap changes the plan, never the baseline.
+  The deal cap's help text and the model's limits now say so.
+- Routing fills the plan's slots from the top of the queue and reports the lowest score reached.
+- Removed from the app, kept in the code and README: Try this and Undo, the page address, the pod table, hiring,
+  the three-quarter ramp, the sensitivity chart (one line in Method), the benchmark table (one line in Method), the
+  routable-queue download, the rejected-signal table, the two revised rules, the test-plan sizing and the SQL text.
+- 62 tests.
+
 ## v4.0.0
 
 - The app is rebuilt as a workbench: a generated result for the current inputs, the nearest flip (rep-owned
