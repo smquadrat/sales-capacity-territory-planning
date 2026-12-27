@@ -23,7 +23,7 @@ one draw of the data ([company study](#company-study-40-regenerated-companies)).
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
 $0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads.
-Holding this quarter's 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
+Holding this quarter’s 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
 simple rule beats the optimizer on any of the 40 regenerated companies ([details](#optimizer-vs-simple-rules)). These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
 The capacity example in my essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
@@ -33,7 +33,7 @@ comes from this model. [A short summary of the model](https://sebastianquadrat.c
 
 ## The app
 
-[![The app's first screen: the plan sentence, the evidence line, four numbers and the steps from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
+[![The app’s first screen: the plan sentence, the evidence line, four numbers and the steps from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
 
 The first screen of the [live app](https://sales-capacity-planning.streamlit.app/) at default settings. Every number
 is synthetic. The app may take a minute to wake if nobody has opened it recently.
@@ -43,12 +43,12 @@ quarter for a synthetic company with known problems and separates the part of th
 that rests on an assumption a test still has to check.
 
 **How to read it.** The plan sentence gives the reps moved, the leads routed and the projected gain with its P10 to
-P90 range. Routing is labelled an upper bound because reps chose which leads to own. The line below it says how
+P90 range. Routing is labeled an upper bound because reps chose which leads to own. The line below it says how
 often the analysis found the planted problems on 40 regenerated companies. The four numbers are projected new ARR,
 the gain, reps moved and leads routed. The chart walks from today to the plan: the deal cap costs $751K, the moves
 add $1,138K and routing adds up to $905K. Below it, each move comes with its reason.
 
-**Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today's
+**Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today’s
 $17.87M stays put while the plan moves. **How the problems were found** sets each planted problem against what the
 SQL reported. **Method** has the objective, the choices built in and where the model stops. [App details](#app-details)
 lists every input and tab.
@@ -75,7 +75,7 @@ python -m model.checks                  # company and null studies, property che
 ### Self-serve activation
 
 From the 2025-Q2 cohort on, the share of PLG and Mid-Market workspaces that set up SSO or an API key fell 24
-points and stayed down. Enterprise and AI-native accounts didn't get the self-serve setup change and held
+points and stayed down. Enterprise and AI-native accounts didn’t get the self-serve setup change and held
 steady, so they serve as the control group. Net of the control, the drop is 21 to 26.5 points in every quarter
 since. The likely cause is the setup flow change. The proposed test restores the old flow for half of new PLG
 and Mid-Market workspaces (see [Funnel test plan](#funnel-test-plan)).
@@ -84,7 +84,7 @@ and Mid-Market workspaces (see [Funnel test plan](#funnel-test-plan)).
 
 Every segment dropped in 2025-Q4. A quarter-over-quarter alert would fire on it. The control group fell by about
 the same amount, so the diff-in-diff shows no break. The SQL labels a quarter as a dip the whole funnel shared
-when the control's fall is significant (p < 0.01), every other segment fell too and none fell 10 points or more
+when the control’s fall is significant (p < 0.01), every other segment fell too and none fell 10 points or more
 beyond the control, the size at which the cliff alert fires.
 
 ### Unowned leads
@@ -129,39 +129,39 @@ would act on. One row per company is in [docs/evidence/company_study.csv](docs/e
 
 | Check | Companies where it holds |
 |---|---:|
-| Setup drop found in 2025-Q2, significant and net of the control, with any control-segment alert falling in a quarter labelled as a shared dip | 40 of 40 |
+| Setup drop found in 2025-Q2, significant and net of the control, with any control-segment alert falling in a quarter labeled as a shared dip | 40 of 40 |
 | High-value leads with no rep found | 40 of 40 |
 | Mis-sized territories found (two West pods short, Mid-Market East overloaded, the rest balanced) | 40 of 40 |
 | API volume shows a pooled signal and is rejected | 40 of 40 |
-| Year-end dip labelled as shared | 33 of 40 |
+| Year-end dip labeled as shared | 33 of 40 |
 | The plan moves reps out of Mid-Market into the short West pods | 40 of 40 |
 | The optimizer is not beaten by either simple rule, at a 60% ramp or solved at full productivity | 40 of 40 |
 
-At this quarter's 60% ramp the optimizer's lead runs from 0 to 3.9 points: never behind, sometimes level. Solved
+At this quarter’s 60% ramp the optimizer’s lead runs from 0 to 3.9 points: never behind, sometimes level. Solved
 with moved reps at full productivity, it leads the coverage rule by 2.9 to 6.7 points and the ARR-per-rep ranking
 by 4.6 to 8.4.
 
 The study changed two rules. I used companies 1 to 20 to revise them and ran companies 21 to 40 once, after the
 rules were fixed:
 
-- **The year-end dip.** v3 labelled a quarter seasonal only if every segment fell. Cohort noise in one segment
-  could defeat that. A chance dip in the control could also label the real break seasonal. v3 labelled the dip in
+- **The year-end dip.** v3 labeled a quarter seasonal only if every segment fell. Cohort noise in one segment
+  could defeat that. A chance dip in the control could also label the real break seasonal. v3 labeled the dip in
   11 of the first 20 companies. The rule above labels it in 18 of those 20 and 15 of the held-out 20. In six of the
-  seven misses the control's year-end fall was 1.7 to 3.6 points, too small to tell from noise at about 2,500
-  control workspaces a quarter. In the seventh the rule labelled 2025-Q4 and also 2026-Q2. The diff-in-diff nets
+  seven misses the control’s year-end fall was 1.7 to 3.6 points, too small to tell from noise at about 2,500
+  control workspaces a quarter. In the seventh the rule labeled 2025-Q4 and also 2026-Q2. The diff-in-diff nets
   the dip out either way, so no miss turned the dip into a break.
 - **The API decoy.** v3 judged the signal against a fixed band around a lift of 1.0, which it passed in 13 of
   the first 20 companies. The SQL now reports a z-score per segment. The decoy is rejected in all 40.
 
-The SQL's thresholds are now frozen. If a rule changes again, the change will be reported on fresh seeds.
+The SQL’s thresholds are now frozen. If a rule changes again, the change will be reported on fresh seeds.
 
 Why z >= 2.58 for the decoy: that is p < 0.01 on a two-sided test, but only a positive lift counts, so a segment
 with no real effect clears it about one time in 200. With two segments per company, the signal is wrongly admitted
 in about one company in a hundred. At z >= 1.96 (p < 0.05 two-sided) it would be about one company in twenty. The bar was set before any segment z-score had been computed. The largest within-segment z across the 40
 companies was 2.2.
 
-What the study does not test: the 40 companies share the generator's structure, so they test robustness to
-sampling and cohort noise, not to a differently built company (diverging pre-trends, say). The same person wrote
+What the study does not test: the 40 companies share the generator’s structure, so they test robustness to
+sampling and cohort noise. They do not test a differently built company (diverging pre-trends, say). The same person wrote
 the generator and the SQL.
 
 ### Null companies: nothing planted
@@ -170,15 +170,15 @@ the generator and the SQL.
 already owned and every pod at healthy coverage, load and win rate. The two decoys stay in. Across the 20, the
 analysis reports no setup break, no significant drop, no lead leak and no pod short of pipeline or overloaded. The
 largest gap against the control was 11.9 points, in the current half-quarter with the fewest workspaces. It
-did not trip the alert. The dip is labelled in 18 and the API signal rejected in all 20.
+did not trip the alert. The dip is labeled in 18 and the API signal rejected in all 20.
 
 The plan still moves 1 to 3 reps in every null company, for a gain of 2.2% to 5.5% from moves. The reps go to
 Enterprise pods, where large pools of untouched accounts and bigger deals make a rep worth more. That gain rests on
 the whitespace assumption (a fifth of untouched accounts qualify when a rep has capacity). So part of any moves gain,
-including the planted company's, reflects whitespace and deal size, not the diagnosed imbalance.
+including the planted company’s, comes from whitespace and deal size and has nothing to do with the diagnosed imbalance.
 
 The null run also exposed a SQL bug. A pod that had already met its quota had no remaining quota, so its coverage was
-undefined and the status rule labelled it over-allocated. Such pods now get their own status, QUOTA_MET. The bug never
+undefined and the status rule labeled it over-allocated. Such pods now get their own status, QUOTA_MET. The bug never
 fired on the planted companies.
 
 ### Other checks
@@ -209,10 +209,10 @@ flowchart TD
 The app, optimizer, PDF and tests all read from the same SQL files. Architecture diagram:
 [docs/diagrams/architecture.png](docs/diagrams/architecture.png).
 
-The current state is scored with the same value model as the plan, so the reported gain is like for like. Today's
+The current state is scored with the same value model as the plan, so the reported gain is like for like. Today’s
 reps are scored at their rated capacity, so a new deal-cap policy changes the plan, never the baseline.
-Today, deals past a pod's rated capacity count at half the win rate. The plan treats the deal cap as a hard limit,
-so it can't add ARR by overloading reps.
+Today, deals past a pod’s rated capacity count at half the win rate. The plan treats the deal cap as a hard limit,
+so it can’t add ARR by overloading reps.
 
 ### Optimization model
 
@@ -225,7 +225,7 @@ so it can't add ARR by overloading reps.
   routed PQL earns the AE-owned Tier 1 expected value instead of the nurture value.
 - **Constraints:** headcount equals the budget. A per-rep SLA cap (the deal cap in the app). Each pod keeps at
   least 60% of its current headcount. Only fully ramped reps can move. Routed PQLs are capped at the capture share
-  of each region's queue. Bookings are capped at 150% of quota. Open pipeline and whitespace are finite.
+  of each region’s queue. Bookings are capped at 150% of quota. Open pipeline and whitespace are finite.
 - **Ramp:** moved reps count at 60% productivity in their first quarter. Reps already ramping count at 50%.
 - **Ties:** a $1 penalty per move, so the solver prefers fewer moves when ARR is equal.
 - **Scenario runs** (`model/scenarios.py`): the value of one more AE per pod, a sensitivity tornado over six
@@ -237,7 +237,7 @@ so it can't add ARR by overloading reps.
 difference is how the moves were chosen. Lifts are projected quarterly ARR over the current state.
 
 - **Coverage rule:** move reps from the territory with the most pipeline coverage to the one with the least.
-- **ARR-per-rep greedy** ("simple ranking" on the social preview): rank territories once by ARR per rep and
+- **ARR-per-rep greedy** (“simple ranking” on the social preview): rank territories once by ARR per rep and
   move reps from the bottom to the top.
 - **Local search:** after every move, try every one-rep move and keep the best.
 
@@ -252,10 +252,10 @@ difference is how the moves were chosen. Lifts are projected quarterly ARR over 
 
 Both rules stop when the model says the next move adds nothing, which is generous to them. Without the model
 they would have no stopping signal. With a deal cap of 18, enforcing the cap costs more than the moves add, because
-today's allocation is scored at each rep's rated capacity: the optimizer still gains 1.2% where both rules lose.
+today’s allocation is scored at each rep’s rated capacity: the optimizer still gains 1.2% where both rules lose.
 
 Most of the value comes from the diagnosis. At default settings, routing the high-value leads and enforcing the
-SLA cap with no rep moves adds 2.3 points. Rep moves add the other 5.0. The app's bridge adds the levers in a
+SLA cap with no rep moves adds 2.3 points. Rep moves add the other 5.0. The app’s bridge adds the levers in a
 different order (cap, then moves, then routing), so its steps differ while the 7.2% total is the same. The SQL also produces the per-territory
 economics that the ARR-per-rep greedy ranks on, which is why it gets close at default settings. It falls short
 when limits shift: faster ramp, new hires or a looser floor leave it 2 to 7 points behind. The coverage rule
@@ -295,14 +295,14 @@ headcount.
 
 The same list is in `MODEL_LIMITATIONS` in `model/scenarios.py` and in the app.
 
-- **Pipeline:** each quarter is scored on the current open book, whitespace and lead queue. New reps don't
+- **Pipeline:** each quarter is scored on the current open book, whitespace and lead queue. New reps don’t
   create pipeline beyond sourcing whitespace.
-- **Individual reps:** a moved rep is assumed to reach the new pod's average win rate (trailing 365 days) once
+- **Individual reps:** a moved rep is assumed to reach the new pod’s average win rate (trailing 365 days) once
   ramped. If the reps who move are below average, the gain is overstated.
 - **Cost of moves:** recruiting cost, territory carve-up, account continuity and attrition risk from
   reassignment are outside the objective.
-- **Overloaded reps:** today, work past a pod's rated capacity is valued at half the pod win rate. The plan drops
-  work past the deal cap. The data doesn't show the real curve, so the sensitivity analysis varies the rate.
+- **Overloaded reps:** today, work past a pod’s rated capacity is valued at half the pod win rate. The plan drops
+  work past the deal cap. The data doesn’t show the real curve, so the sensitivity analysis varies the rate.
 - **Routing selection:** the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts
   reps chose. A routing holdout would settle it.
 - **Later quarters:** hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the
@@ -341,7 +341,7 @@ self-serve setup flow.
 ### Findings
 
 1. **Activation:** workspace-to-SSO/API-key conversion for PLG and Mid-Market fell from 63.3% to 39.3% in
-   2025-Q2 (z = -17.3 and -13.7, p < 0.0001) and hasn't recovered. Enterprise and AI-native accounts didn't
+   2025-Q2 (z = -17.3 and -13.7, p < 0.0001) and hasn’t recovered. Enterprise and AI-native accounts didn’t
    move. Net of that control group the drop is 21 to 26.5 points every quarter. About 5,000 accounts missed
    Step 3 against the prior rate.
 2. **Lead routing:** Tier 1 PQLs close 2.4x faster at 2.8x the ACV of non-PQL accounts. 60% have no AE.
@@ -372,7 +372,7 @@ about $386K a quarter once ramped. Compare with fully loaded AE cost before appr
 ### Risks
 
 - **Routed PQL conversion:** the largest sensitivity. If AEs convert routed Tier 1 accounts 20% worse than
-  today's AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If AE-owned
+  today’s AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If AE-owned
   conversion fell to about 39%, against 29.9% for self-serve, routing would add nothing and the plan would
   still gain $0.39M from the deal cap and the rep moves. Run routing as a randomized holdout for the first month.
 - **Ramp speed:** the Q+1 gain ranges from $0.86M (40% first-quarter productivity) to $1.89M (80%).
@@ -478,12 +478,12 @@ sales-capacity-territory-planning/
 │   ├── capacity_optimizer.py       MILP: AE reallocation + PQL routing
 │   ├── checks.py                   company study, property checks and range stability
 │   ├── evidence.py                 figures the app quotes from the slower checks
-│   ├── narrative.py                generated result line, nearest flip and Try this
+│   ├── narrative.py                generated result line and nearest flip
 │   ├── scenarios.py                shadow prices, sensitivity, 3-quarter phasing, routing cutoff
 │   └── stats.py                    p-values, MDE, experiment sizing
 ├── dashboard.py                    Streamlit workbench app
-├── ui/                             theme, field registry and page-address state for the app
-├── static/                         Inter and Newsreader fonts with their licences
+├── ui/                             theme, field registry and input state for the app
+├── static/                         Inter and Newsreader fonts with their licenses
 ├── reports/
 │   ├── build_one_pager.py          renders the one-page PDF from model output
 │   └── qbr_one_pager.pdf
@@ -496,7 +496,7 @@ sales-capacity-territory-planning/
 └── tests/
     ├── test_sql_and_optimizer.py   warehouse, SQL marts, optimizer, scenarios and benchmark
     ├── test_checks.py              evidence files against the code, company and null reruns, property checks
-    └── test_workbench.py           generated copy, flip, Try this, registry and a headless run of the app
+    └── test_workbench.py           generated copy, flip, registry and a headless run of the app
 ```
 
 Author: Sebastian Quadrat. License: MIT.

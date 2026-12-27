@@ -22,7 +22,6 @@ from model.narrative import (  # noqa: E402
     plan_numbers,
     result_line,
     routing_flip,
-    try_this,
 )
 from model.scenarios import phased_plan  # noqa: E402
 
@@ -103,17 +102,14 @@ def test_flip_is_the_true_point(inputs, base):
     )
 
 
-def test_try_this_lands_below_the_flip(inputs, base):
+def test_below_the_flip_routing_adds_nothing(inputs, base):
     s, _, _ = base
     f = routing_flip(inputs, s)
-    tt = try_this(f, s.transfer_ramp)
-    assert tt.field == "ae" and tt.value == 39.0
-    r = optimize(replace(inputs, tier1_ae_conversion=tt.value / 100), s)
+    r = optimize(replace(inputs, tier1_ae_conversion=0.39), s)
     assert r.waterfall["arr_usd"].iloc[3] < 100 and r.pql_routed < 1e-6
     assert r.incremental_arr == pytest.approx(f.rest, rel=1e-6)
-    # Below the flip, the next stress test is the ramp.
     f2 = routing_flip(replace(inputs, tier1_ae_conversion=0.39), s)
-    assert not f2.routing_on and try_this(f2, s.transfer_ramp).field == "ramp"
+    assert not f2.routing_on
     assert flip_line(f2, s.pql_capture, 0.39) == (
         "Nearest flip: routing adds nothing at 39.0% rep-owned conversion. It starts to add value above 39.3%."
     )
@@ -152,7 +148,6 @@ def test_generated_copy_follows_voice_rules(inputs, base):
     s, r, ph = base
     f = routing_flip(inputs, s)
     texts = [result_line(plan_numbers(r, ph)).sentence, flip_line(f, s.pql_capture, inputs.tier1_ae_conversion)]
-    texts.append(try_this(f, s.transfer_ramp).explains)
     for t in texts:
         assert "—" not in t and ";" not in t and "?" not in t
         assert not re.search(r", (and|or) ", t), t
@@ -241,7 +236,7 @@ def test_app_runs_every_tab_and_reset():
     assert "Q3 2026 new ARR" in text
     assert "AI-native West: 1.8x pipeline coverage" in text
     assert "moves 1 to 3 reps toward untouched Enterprise accounts, a 2.2% to 5.5% gain" in text
-    assert "labelled the year-end dip in 33" in text and "Rolling out the moves" in text
+    assert "labeled the year-end dip in 33" in text and "Rolling out the moves" in text
     # A tighter deal cap changes the plan and the settings line, never today's number.
     at.number_input(key="sla").set_value(10).run()
     assert "Deal cap 10 per rep" in _res(at) and "from $17.87M today" in _all_text(at)

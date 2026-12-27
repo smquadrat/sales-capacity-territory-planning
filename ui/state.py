@@ -7,7 +7,7 @@ and tests.
 Ownership rules (tested in Streamlit 1.68):
 - Inputs live in session state only. Nothing is written to the page address, so a copied
   link always opens the default case and never a partial one.
-- Programmatic changes (preset switch, Reset, Load these terms, Try this) run in
+- Programmatic changes (preset switch, Reset, Load these terms) run in
   ``on_change`` / ``on_click`` callbacks, before widgets are drawn.
 - Dialog and tab fields live under ``v_<key>`` in session state, so they survive the dialog
   closing or their tab not being drawn (tabs render only when open). Their widgets copy

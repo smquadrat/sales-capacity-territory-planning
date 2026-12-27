@@ -42,6 +42,12 @@ from ui import theme as T
 from ui.sales_fields import FIELDS, defaults, settings_and_inputs
 from ui.state import clear_all, current, render
 
+
+def join_and(items: list[str]) -> str:
+    """A, B and C, with no comma before and."""
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 APP_NAME = "Sales capacity and territory planning"
 SITE = "https://sebastianquadrat.com"
 REPO = "https://github.com/smquadrat/sales-capacity-territory-planning"
@@ -171,6 +177,8 @@ def pod_why(pod: str, caps: pd.DataFrame, giving: bool) -> str:
     deal = f"{pct(r['win_rate_ttm'], 0)} win rate on a {money(r['median_won_acv_usd'])} median deal"
     if giving and r["pod_status"] == "OVER_ALLOCATED":
         return f"{pct(r['opp_load_pct'], 0)} of rated load, {deal}"
+    if pd.isna(r["pipeline_coverage"]):
+        return f"{pct(r['opp_load_pct'], 0)} of rated load, {deal}"
     return f"{r['pipeline_coverage']:.1f}x pipeline coverage, {deal}"
 
 
@@ -266,7 +274,7 @@ with tabs[0]:
         st.html(
             T.note(
                 f"Synthetic company. On {CE['companies']:.0f} regenerated companies the analysis found all three planted "
-                f"problems and rejected the API decoy every time. It labelled the year-end dip in {CE['dip']:.0f}. "
+                f"problems and rejected the API decoy every time. It labeled the year-end dip in {CE['dip']:.0f}. "
                 "That tests the pipeline, not a real sales team."
             )
         )
@@ -278,9 +286,7 @@ with tabs[0]:
             else f"of {n.routable} routable Tier 1 leads"
         )
         donors = res.pod_plan.loc[res.pod_plan["shift"] < 0, "segment_focus"].map(SEG_LABEL).unique().tolist()
-        moved_from = (
-            f"of {n.headcount}, out of {' and '.join(donors)}" if n.reps_moved and donors else f"of {n.headcount}"
-        )
+        moved_from = f"of {n.headcount}, out of {join_and(donors)}" if n.reps_moved and donors else f"of {n.headcount}"
         gain_basis = f"above today in {pct(share_up, 0)} of 2,000 draws" if share_up is not None else ""
         st.html(
             T.kpi_grid(
@@ -453,8 +459,8 @@ with tabs[1]:
                     (
                         "Year-end dip (decoy)",
                         "Lower-intent signups in every segment in 2025-Q4",
-                        f"Labelled a dip the whole funnel shared in {', '.join(shared) or 'no quarter'} and netted out",
-                        f"Labelled in {CE['dip']:.0f}, never called a break",
+                        f"Labeled a dip the whole funnel shared in {', '.join(shared) or 'no quarter'} and netted out",
+                        f"Labeled in {CE['dip']:.0f}, never called a break",
                     ),
                     (
                         "API volume (decoy)",
@@ -481,7 +487,7 @@ with tabs[1]:
                 "In 2025-Q2, PLG and Mid-Market moved to a new setup flow (the change planted in the synthetic data). "
                 "The share of new workspaces that configure SSO or an API key fell that quarter and has not recovered. "
                 "Enterprise and AI-native kept the old flow and serve as the control, so their lines sit near zero. "
-                "The grey band marks the year-end dip every segment shared.",
+                "The gray band marks the year-end dip every segment shared.",
             )
         )
         fig = go.Figure()

@@ -1,4 +1,4 @@
-"""Generated copy for the workbench: the result line, the nearest flip and Try this.
+"""Generated copy for the workbench: the result line and the nearest flip.
 
 Every number comes from model output. Tests pin the wording and check each number
 against the model. Nothing here touches Streamlit.
@@ -189,7 +189,8 @@ def routing_flip(
     """Bisect rep-owned conversion for the point where routing stops adding ARR.
 
     The routing step rises with conversion, so a bounded bisection finds the point. It
-    searches between self-serve conversion and 95%, in at most ``max_solves`` solves.
+    searches between self-serve conversion (or zero, if routing still pays there) and 95%, in at most
+    ``max_solves`` solves.
     """
     conv_now = inputs.tier1_ae_conversion
     step_now, rest = _route_step(inputs, settings, conv_now)
@@ -200,6 +201,10 @@ def routing_flip(
     routing_on = step_now > threshold
     if routing_on:
         hi = conv_now
+        step_lo, _ = _route_step(inputs, settings, lo)
+        solves += 1
+        if step_lo > threshold:
+            lo = 0.0
     else:
         lo = conv_now
         step_hi, _ = _route_step(inputs, settings, hi)
@@ -234,43 +239,4 @@ def flip_line(flip: Flip, capture: float, conv_now: float) -> str:
     return (
         f"Nearest flip: routing adds nothing at {pct(conv_now)} rep-owned conversion. "
         f"It starts to add value above {pct(flip.conversion)}."
-    )
-
-
-# ---------------------------------------------------------------------------
-# Try this
-# ---------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class TryThis:
-    label: str
-    field: str
-    value: float  # in the field's own units (percent for conversion and ramp)
-    explains: str
-
-
-def try_this(flip: Flip, ramp_now: float) -> TryThis:
-    if flip.routing_on and flip.conversion is not None:
-        # Below the flip point, so the routing step is zero and the moves stay.
-        value = float(int(flip.conversion * 100))
-        return TryThis(
-            f"Try this: set rep-owned conversion to {value:.0f}%",
-            "ae",
-            value,
-            "Routing drops to zero. Reps placed to work routed leads may stay put. The plan keeps what the deal "
-            "cap and the other moves add, which shows how much rests on this one input.",
-        )
-    if ramp_now < 0.999:
-        return TryThis(
-            "Try this: moved reps fully productive",
-            "ramp",
-            100.0,
-            "Moved reps reach full productivity in their first quarter, as they would by the third quarter.",
-        )
-    return TryThis(
-        "Try this: route every routable lead",
-        "capture",
-        100.0,
-        "Every routable Tier 1 lead may be routed, so capacity in the AI-native pods becomes the limit.",
     )
