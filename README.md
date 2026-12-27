@@ -1,6 +1,6 @@
 # Deciding where sales capacity goes next quarter
 
-**[Live app](https://sales-capacity-planning.streamlit.app/)** · [QBR one-pager (PDF)](reports/qbr_one_pager.pdf) · [Capacity memo to the CRO and CFO](#sample-memo-synthetic-company) · [Essay: AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
+**[Interactive demo](https://sales-capacity-planning.streamlit.app/)** · [QBR one-pager (PDF)](reports/qbr_one_pager.pdf) · [Capacity memo to the CRO and CFO](#sample-memo-synthetic-company) · [Essay: AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
 
 [![ci](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml/badge.svg)](https://github.com/smquadrat/sales-capacity-territory-planning/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1F3A5F.svg)](LICENSE)
@@ -22,7 +22,7 @@ one draw of the data ([company study](#company-study-40-regenerated-companies)).
 
 On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
 routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
-$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. The plan beats the current allocation in 95% of 2,000 simulated quarters. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads.
+$0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. In 2,000 quarters simulated from the same model, the plan beats the current allocation 95% of the time. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads.
 Holding this quarter’s 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
 simple rule beats the optimizer on any of the 40 regenerated companies ([details](#optimizer-vs-simple-rules)). These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
@@ -35,8 +35,9 @@ comes from this model. [A short summary of the model](https://sebastianquadrat.c
 
 [![The app’s first screen: the plan sentence, the evidence line, four numbers and the steps from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
 
-The first screen of the [live app](https://sales-capacity-planning.streamlit.app/) at default settings. Every number
-is synthetic. The app may take a minute to wake if nobody has opened it recently.
+The first screen of the [interactive demo](https://sales-capacity-planning.streamlit.app/) at default settings. The
+demo runs the model on one synthetic quarter at a time. The comparisons across many companies below run from the
+command line. Every number is synthetic. The demo may take a minute to wake if nobody has opened it recently.
 
 **What it aims to show.** Where reps and leads go can matter as much as how many reps a team has. The app plans one
 quarter for a synthetic company with known problems and separates the part of the gain that is solid from the part
