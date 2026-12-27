@@ -14,7 +14,7 @@ Constraints that interact:
 - headcount is integer and must sum to the budget
 - each pod keeps a coverage floor (at least 60% of current headcount)
 - moved reps ramp at 60% in their first quarter
-- every rep has an opp SLA cap; load beyond it closes at a degraded rate
+- every rep has an opp SLA cap. Load beyond it closes at a degraded rate
 - routed PQLs compete with open pipeline and whitespace for the same slots
 - PQL supply is regional and capped by the routing capture rate
 - bookings cannot exceed 150% of pod quota

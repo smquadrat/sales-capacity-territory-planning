@@ -66,7 +66,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python data/generate_synthetic_gtm.py   # builds data/gtm.duckdb
 pytest -v                               # 62 tests
-streamlit run dashboard.py              # the workbench app; builds the warehouse if missing
+streamlit run dashboard.py              # the workbench app, builds the warehouse if missing
 python -m model.checks                  # company and null studies, property checks, range stability (about three minutes)
 ```
 
