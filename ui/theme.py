@@ -210,7 +210,8 @@ def production_line(text: str) -> str:
 
 def footer(text: str, links: list[tuple[str, str]]) -> str:
     link_html = " · ".join(f'<a href="{escape(u)}" target="_blank">{escape(t)}</a>' for t, u in links)
-    return f'<div class="wb-foot">{escape(text)}<br>{link_html}</div>'
+    lead = f"{escape(text)}<br>" if text else ""
+    return f'<div class="wb-foot">{lead}{link_html}</div>'
 
 
 def base_layout(fig: go.Figure, height: int = 300, **kwargs: Any) -> go.Figure:

@@ -33,25 +33,26 @@ comes from this model. [A short summary of the model](https://sebastianquadrat.c
 
 ## The app
 
-[![The app’s first screen: the plan sentence, the evidence line, four numbers and the steps from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
+[![The app’s first screen: the plan sentence, five explained controls, four numbers and a waterfall from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
 
-The first screen of the [interactive demo](https://sales-capacity-planning.streamlit.app/) at default settings. The
-demo runs the model on one synthetic quarter at a time. The comparisons across many companies below run from the
-command line. Every number is synthetic. The demo may take a minute to wake if nobody has opened it recently.
+The first screen of the [interactive demo](https://sales-capacity-planning.streamlit.app/) at default settings, on
+synthetic data. The demo runs the model on one quarter at a time. The comparisons across many companies below run
+from the command line. The demo may take a minute to wake if nobody has opened it recently.
 
 **What it aims to show.** Where reps and leads go can matter as much as how many reps a team has. The app plans one
 quarter for a synthetic company with known problems and separates the part of the gain that is solid from the part
 that rests on an assumption a test still has to check.
 
 **How to read it.** The plan sentence gives the reps moved, the leads routed and the projected gain with its P10 to
-P90 range. Routing is labeled an upper bound because reps chose which leads to own. The line below it says how
-often the analysis found the planted problems on 40 regenerated companies. The four numbers are projected new ARR,
-the gain, reps moved and leads routed. The chart walks from today to the plan: the deal cap costs $751K, the moves
-add $1,138K and routing adds up to $905K. Below it, each move comes with its reason.
+P90 range. Routing is labeled an upper bound because reps chose which leads to own. The five controls on the left each carry
+a short explanation. The four numbers are projected new ARR, the gain, reps moved and leads routed. The waterfall
+walks from today to the plan: the deal cap costs $751K, the moves add $1,138K and routing adds up to $905K. Below
+it, each move comes with its reason.
 
 **Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today’s
-$17.87M stays put while the plan moves. **How the problems were found** sets each planted problem against what the
-SQL reported. **Method** has the objective, the choices built in and where the model stops. [App details](#app-details)
+$17.87M stays put while the plan moves. On **Assumptions**, the six planning assumptions are explained and editable,
+with the result on top. **Evidence** sets each planted problem against what the SQL reported and how often the
+analysis found them on 40 regenerated companies. **Method** has the objective, the choices built in and where the model stops. [App details](#app-details)
 lists every input and tab.
 
 ## Data
@@ -424,11 +425,11 @@ layers before running a mart, so every file runs on a fresh connection. Every ra
 **Plan** opens on the plan sentence
 (reps moved, leads routed, the projected gain with its P10 to P90 range and the routing upper bound), the nearest
 change that would flip it (the rep-owned conversion at which routing stops adding ARR, found by bisection in at most
-12 solves), an evidence line with its caveat, four numbers and a chart of the three bridge steps and the net change.
+12 solves), four numbers and a waterfall of the three bridge steps and the net change.
 Five inputs sit beside it: the deal cap, the share of leads routed, rep-owned and self-serve conversion and moved-rep
-productivity. The rest are in All assumptions. The result says when any of them has changed. Below are the
-moves, each with its reason, the null-company caveat and the rules for rolling the moves out. **How the problems
-were found** has the planted problems and decoys against what the SQL reported, the setup break with both control
+productivity, each with a short explanation. **Assumptions** holds the other six, explained and editable. The result
+says when any of them has changed. Below are the moves, each with its reason, the null-company caveat and the rules
+for rolling the moves out. **Evidence** has the planted problems and decoys against what the SQL reported, the setup break with both control
 segments and the routing count from routable leads to the leads routed. **Method** has the objective and
 constraints, the choices built in, what the checks show and where the model stops. The pod table, hiring, the
 three-quarter ramp, sensitivity, the benchmark, the routable queue and the SQL are in this README and the code.

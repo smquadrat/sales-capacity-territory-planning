@@ -3,7 +3,7 @@
 Run locally:
     streamlit run dashboard.py
 
-One question on one screen, then How the problems were found and Method. The app builds
+One question on one screen, then Assumptions, Evidence and Method. The app builds
 data/gtm.duckdb on first start if it is missing, runs the SQL files in sql/ against it and
 re-solves the capacity optimizer when an input changes. Audits, SQL text, hiring scenarios and
 the full test design live in the README and the repository.
@@ -40,7 +40,7 @@ from model.narrative import (
 from model.scenarios import MODEL_LIMITATIONS, phased_plan, routing_fill, sensitivity
 from ui import theme as T
 from ui.sales_fields import FIELDS, defaults, settings_and_inputs
-from ui.state import clear_all, current, render
+from ui.state import clear_all, current, load_values, render
 
 
 def join_and(items: list[str]) -> str:
@@ -165,6 +165,10 @@ def on_reset() -> None:
     clear_all()
 
 
+def on_reset_assumptions() -> None:
+    load_values([f for f in FIELDS if f.where == "tab"], dflt)
+
+
 NEXT_STEP = (
     "With real data, I would first run a month-long routing holdout to measure how much a rep adds to a Tier 1 lead, "
     "since the routing step rests on that number."
@@ -190,14 +194,14 @@ ensure_warehouse()
 inputs0 = measured_inputs()
 dflt = defaults(inputs0)
 st.html(T.header(APP_NAME, [LINKS[0], LINKS[2]]))
-tabs = st.tabs(["Plan", "How the problems were found", "Method"], key="tab", on_change="rerun")
+tabs = st.tabs(["Plan", "Assumptions", "Evidence", "Method"], key="tab", on_change="rerun")
 
 with tabs[0]:
     st.html(
         T.title(
             APP_NAME,
-            f"For a sales leader: where should next quarter’s reps and leads go? A dated case: a synthetic company "
-            f"with {inputs0.current_headcount} reps, a data snapshot of May 15, 2026 and a plan for {QUARTER}.",
+            f"For a sales leader: where should next quarter’s reps and leads go? A company with "
+            f"{inputs0.current_headcount} reps, data as of May 15, 2026, planning {QUARTER}.",
         )
     )
     result_area = st.container()
@@ -218,9 +222,8 @@ with tabs[0]:
                     values[f.key] = render(f, dflt, col)
             if group == "Tier 1 conversion":
                 gap_slot = st.empty()
-        bt1, bt2 = st.columns(2)
-        open_dialog = bt1.button("All assumptions", width="stretch")
-        bt2.button("Reset", on_click=on_reset, width="stretch")
+        fixed_slot = st.empty()
+        st.button("Reset", on_click=on_reset, width="stretch")
 
     for f in FIELDS:
         if f.key not in values:
@@ -253,11 +256,18 @@ with tabs[0]:
     fill = routing_fill(pq["unassigned_tier1_queue"], pq["threshold_curve"], res.pql_routed)
     share_up = float(phased["share_positive"].iloc[0]) if phased is not None and len(phased) else None
 
-    changed = [f for f in FIELDS if f.where == "dialog" and abs(values[f.key] - dflt[f.key]) > 1e-9]
+    fixed_slot.html(
+        T.note(
+            f"Set for this example: headcount {inputs0.current_headcount}, pods keep at least {values['floor']:.0f}% "
+            f"of today’s reps, bookings capped at {values['attain']:.0f}% of quota. Change these and more on the "
+            "Assumptions tab."
+        )
+    )
+    changed = [f for f in FIELDS if f.where == "tab" and abs(values[f.key] - dflt[f.key]) > 1e-9]
+    n_changed = f" · {len(changed)} assumption{'s' if len(changed) > 1 else ''} changed" if changed else ""
     settings_line = (
         f"Deal cap {values['sla']} per rep · {values['capture']:.0f}% of routable leads · "
-        f"moved reps at {values['ramp']:.0f}% · headcount fixed at {n.headcount}"
-        + (f" · {len(changed)} other assumption{'s' if len(changed) > 1 else ''} changed" if changed else "")
+        f"moved reps at {values['ramp']:.0f}% · headcount fixed at {n.headcount}{n_changed}"
     )
     with result_area:
         st.html(
@@ -268,14 +278,7 @@ with tabs[0]:
                 flip_text,
                 settings_line,
                 "",
-                f"{QUARTER} · {n.headcount} reps" + (f" · {len(changed)} changed" if changed else ""),
-            )
-        )
-        st.html(
-            T.note(
-                f"Synthetic company. On {CE['companies']:.0f} regenerated companies the analysis found all three planted "
-                f"problems and rejected the API decoy every time. It labeled the year-end dip in {CE['dip']:.0f}. "
-                "That tests the pipeline, not a real sales team."
+                f"{QUARTER} · {n.headcount} reps",
             )
         )
 
@@ -301,21 +304,25 @@ with tabs[0]:
         bridge = bridge_thousands(res)
         steps = bridge[1:4]
         net = bridge[4][1] - bridge[0][1]
-        labels = ["Deal cap", "Moves", "Routing", "Net"]
+        labels = ["Deal cap", "Rep moves", "Routing", "Net change"]
         vals = [steps[0][1], steps[1][1], steps[2][1], net]
-        colors = [T.LIGHT if v < 0 else T.GREY for v in vals[:3]] + [T.INK]
         st.html(
             T.chart_title(
                 f"Change in projected new ARR for {QUARTER}, against today’s {money(n.current)}",
                 "Today keeps every rep in place and counts deals past a pod’s rated capacity at half the win rate. The "
-                "deal cap drops that work, so it comes first as a cost. The steps sum to the net change.",
+                "deal cap drops that work, so it comes first as a cost. Each step starts where the last one ended.",
             )
         )
+        # A waterfall: each lever starts where the previous one ended, so the bars walk from today to the plan.
         fig = go.Figure(
-            go.Bar(
+            go.Waterfall(
                 x=labels,
                 y=vals,
-                marker_color=colors,
+                measure=["relative", "relative", "relative", "total"],
+                increasing=dict(marker=dict(color=T.GREY)),
+                decreasing=dict(marker=dict(color=T.LIGHT)),
+                totals=dict(marker=dict(color=T.INK)),
+                connector=dict(line=dict(color=T.RULE, width=1)),
                 text=[
                     ("up to<br>" if i == 2 else "") + f"{'+' if v >= 0 else '−'}${abs(v):,}K"
                     for i, v in enumerate(vals)
@@ -327,12 +334,15 @@ with tabs[0]:
                 hovertemplate="%{y:$,.0f}K<extra></extra>",
             )
         )
-        span = max(abs(v) for v in vals) or 1
-        T.base_layout(fig, height=178, showlegend=False)
+        levels = [0.0]
+        for v in vals[:3]:
+            levels.append(levels[-1] + v)
+        span = (max(levels) - min(levels)) or 1
+        T.base_layout(fig, height=220, showlegend=False)
         fig.update_layout(margin=dict(l=10, r=10, t=20, b=6))
         fig.update_xaxes(tickangle=0)
-        lo_y, hi_y = min(0, min(vals)) - 0.25 * span, max(0, max(vals)) + 0.25 * span
-        step = 500 if span <= 800 else 1000
+        lo_y, hi_y = min(levels) - 0.2 * span, max(levels) + 0.2 * span
+        step = 500 if span <= 1600 else 1000
         ticks = [t_ for t_ in range(int(lo_y // step) * step, int(hi_y) + step, step) if lo_y <= t_ <= hi_y]
         fig.update_yaxes(
             range=[lo_y, hi_y],
@@ -382,36 +392,35 @@ with tabs[0]:
     )
     st.html(T.note(NEXT_STEP))
 
-if open_dialog:
-
-    @st.dialog("All assumptions", width="large", on_dismiss="rerun")
-    def assumptions_dialog() -> None:
-        groups: list[str] = []
-        for f in FIELDS:
-            if f.where == "dialog" and f.group not in groups:
-                groups.append(f.group)
-        for group in groups:
-            st.markdown(f"**{group}**")
-            fs = [f for f in FIELDS if f.where == "dialog" and f.group == group]
-            for j in range(0, len(fs), 3):
-                cols = st.columns(3)
-                for col, f in zip(cols, fs[j : j + 3], strict=False):
-                    render(f, dflt, col)
-        st.caption(
-            f"Headcount stays at {inputs0.current_headcount}. Any change here shows on the first screen as another "
-            "assumption changed."
-        )
-        if st.button("Done", type="primary"):
-            st.rerun()
-
-    assumptions_dialog()
-
 # --------------------------------------------------------------------------
-# How the problems were found: rendered only when open
+# Assumptions: the planning limits set for this case, editable, with the result on top
 # --------------------------------------------------------------------------
 
 with tabs[1]:
     if tabs[1].open:
+        st.html(
+            T.result_block(
+                line.chip, line.tone, line.sentence, "", settings_line, "", f"{QUARTER} · {n.headcount} reps"
+            )
+        )
+        st.html(
+            T.note(
+                f"These values are set for this case. Change any of them and the result above updates. Headcount stays "
+                f"at {inputs0.current_headcount}."
+            )
+        )
+        fs = [f for f in FIELDS if f.where == "tab"]
+        for j in range(0, len(fs), 3):
+            for col, f in zip(st.columns(3), fs[j : j + 3], strict=False):
+                render(f, dflt, col)
+        st.button("Reset these assumptions", on_click=on_reset_assumptions, key="reset_assumptions")
+
+# --------------------------------------------------------------------------
+# Evidence: how the planted problems were found, rendered only when open
+# --------------------------------------------------------------------------
+
+with tabs[2]:
+    if tabs[2].open:
         qoq, did = fq["step3_qoq"], fq["step3_did"]
         aff = qoq[qoq["segment"].isin(TREATED)]
         first_q = qoq["cohort_quarter"].min()
@@ -484,7 +493,7 @@ with tabs[1]:
         st.html(
             T.chart_title(
                 "Change in setup completion since 2025-Q1, net of the control (points)",
-                "In 2025-Q2, PLG and Mid-Market moved to a new setup flow (the change planted in the synthetic data). "
+                "In 2025-Q2, PLG and Mid-Market moved to a new setup flow (the planted change). "
                 "The share of new workspaces that configure SSO or an API key fell that quarter and has not recovered. "
                 "Enterprise and AI-native kept the old flow and serve as the control, so their lines sit near zero. "
                 "The gray band marks the year-end dip every segment shared.",
@@ -597,8 +606,8 @@ with tabs[1]:
 # Method: rendered only when open
 # --------------------------------------------------------------------------
 
-with tabs[2]:
-    if tabs[2].open:
+with tabs[3]:
+    if tabs[3].open:
         st.markdown("#### How the numbers are built")
         st.markdown(
             "- **Data.** A synthetic B2B SaaS company: 50,000 accounts, 49 reps in nine pods, six quarters to a "
@@ -640,8 +649,7 @@ with tabs[2]:
 
 st.html(
     T.footer(
-        f"A synthetic B2B SaaS company with 50,000 accounts and 49 reps, generated from seed 42, as of a {SNAPSHOT} "
-        "snapshot. Every number here is synthetic. Plan limits beyond the five on the first screen are in All assumptions.",
+        "",
         LINKS,
     )
 )

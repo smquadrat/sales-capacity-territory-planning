@@ -236,7 +236,14 @@ def test_app_runs_every_tab_and_reset():
     assert "Q3 2026 new ARR" in text
     assert "AI-native West: 1.8x pipeline coverage" in text
     assert "moves 1 to 3 reps toward untouched Enterprise accounts, a 2.2% to 5.5% gain" in text
-    assert "labeled the year-end dip in 33" in text and "Rolling out the moves" in text
+    assert "Rolling out the moves" in text
+    # Synthetic is said once, in the header. The bridge is a waterfall that walks from today to the plan.
+    assert text.lower().count("synthetic") == 1
+    assert "Set for this example: headcount 49" in text and "on the Assumptions tab" in text
+    import json as _json
+
+    bridge = _json.loads(at.get("plotly_chart")[0].proto.spec)["data"][0]
+    assert bridge["type"] == "waterfall" and bridge["measure"] == ["relative", "relative", "relative", "total"]
     # A tighter deal cap changes the plan and the settings line, never today's number.
     at.number_input(key="sla").set_value(10).run()
     assert "Deal cap 10 per rep" in _res(at) and "from $17.87M today" in _all_text(at)
@@ -244,13 +251,12 @@ def test_app_runs_every_tab_and_reset():
     next(b for b in at.button if b.label == "Reset").click().run()
     assert _res(at) == before
     # The other tabs render when opened.
-    at.session_state["tab"] = "How the problems were found"
+    at.session_state["tab"] = "Evidence"
     at.run()
     shown = _all_text(at)
+    assert "What the generator planted and what the analysis found" in shown
     assert not at.exception and "326 routable" in shown and "rejected the API signal in all 20" in shown
     assert "The dark part is the 196 the plan routes" in shown and "within AI-native" in shown
-    import json as _json
-
     routing = _json.loads(at.get("plotly_chart")[-1].proto.spec)["data"]
     assert [t["name"] for t in routing] == ["Routed", "Left in nurture"]
     assert max(routing[0]["y"]) == 196
@@ -259,3 +265,18 @@ def test_app_runs_every_tab_and_reset():
     shown = _all_text(at)
     assert not at.exception and "Choices built in" in shown and "Where the model stops" in shown
     assert "OVER_ALLOCATED" not in shown and "Stainless" not in shown
+
+
+def test_assumptions_tab_changes_the_plan_and_resets():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(REPO_ROOT / "dashboard.py"), default_timeout=240).run()
+    before = _res(at)
+    at.session_state["tab"] = "Assumptions"
+    at.run()
+    assert not at.exception and "Headcount stays at 49" in _all_text(at)
+    at.number_input(key="tab_floor").set_value(90.0).run()
+    assert not at.exception and "1 assumption changed" in _res(at) and _res(at) != before
+    next(b for b in at.button if b.label == "Reset these assumptions").click().run()
+    assert "assumption changed" not in _res(at)

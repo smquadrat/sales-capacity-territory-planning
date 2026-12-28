@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.2.0: Explained controls and an Assumptions tab
+
+- Each of the five Plan controls prints a short explanation under it.
+- The All assumptions pop-up is replaced by an Assumptions tab. It holds the six planning assumptions, each explained and editable, with the result on top. The settings line counts changed assumptions.
+- The ARR bridge is a waterfall: each step starts where the last one ended.
+- "How the problems were found" is renamed Evidence so all four tabs fit on a phone.
+- Synthetic is said once, in the header. The 40-company audit line moved off the Plan tab.
+
 ## v4.1.0: One question, one screen
 
 - The app answers one question: where should next quarter's reps and leads go? Three tabs: Plan, How the problems
