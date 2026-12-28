@@ -83,6 +83,23 @@ def test_bridge_in_thousands_sums_exactly(base):
     assert b[0][1] + sum(v for _, v in b[1:4]) == b[4][1]
 
 
+def test_bridge_unit_follows_the_gain_box():
+    from model.narrative import THOUSANDS, bridge_unit, reconciled
+
+    # Default plan: the net change is over $1M, so the bridge reads in $M and the steps add up.
+    steps = [-751_000.0, 1_138_000.0, 905_000.0]
+    unit = bridge_unit(steps)
+    shown, total = reconciled(steps, unit)
+    assert unit.suffix == "M" and [unit.fmt(x, True) for x in shown] == ["−$0.75M", "+$1.14M", "+$0.90M"]
+    assert round(sum(shown), 2) == total == 1.29
+    # Routing switched off: the gain box shows $387K, so the bridge does too, in whole $K that add up.
+    steps = [-751_400.0, 1_138_300.0, 0.0]
+    unit = bridge_unit(steps)
+    shown, total = reconciled(steps, unit)
+    assert unit is THOUSANDS and unit.fmt(total, True) == "+$387K"
+    assert sum(shown) == total
+
+
 # ---------------------------------------------------------------- the flip
 
 
@@ -237,10 +254,10 @@ def test_app_runs_every_tab_and_reset():
     # Each move says why, in plain words, with the numbers the talk track uses.
     assert "Mid-Market East: reps hold 1.9 times the deals they can work, 13% win rate on a $36K median deal" in text
     assert (
-        "Enterprise East: open pipeline 3.2 times the quota left to close, 28% win rate on a $121K median deal" in text
+        "Enterprise East: 28% win rate on a $121K median deal, open pipeline 3.2 times the quota left to close" in text
     )
     assert "Q3 2026 new ARR" in text
-    assert "AI-native West: open pipeline 1.8 times the quota left to close" in text
+    assert "AI-native West: 42% win rate" in text and "open pipeline 1.8 times the quota left to close" in text
     assert "rated load" not in text and "pipeline coverage" not in text
     assert "moves 1 to 3 reps toward untouched Enterprise accounts, a 2.2% to 5.5% gain" in text
     assert "Rolling out the moves" in text

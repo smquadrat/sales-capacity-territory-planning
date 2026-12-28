@@ -28,14 +28,15 @@ from model.evidence import COMPANY_EVIDENCE as CE
 from model.evidence import NULL_EVIDENCE as NE
 from model.evidence import RANGE_EVIDENCE as RE
 from model.narrative import (
+    MILLIONS,
     QUARTER,
+    bridge_unit,
     flip_line,
-    m2,
     money,
     money_range,
     pct,
     plan_numbers,
-    reconciled_millions,
+    reconciled,
     result_line,
     routing_flip,
 )
@@ -75,6 +76,11 @@ SENS_LABEL = {
 
 st.set_page_config(page_title=APP_NAME, layout="wide")
 st.html(T.CSS)
+
+
+def _minus(x: float) -> str:
+    """One decimal with a true minus sign."""
+    return f"{x:.1f}".replace("-", "−")
 
 
 def pod_label(pod: str) -> str:
@@ -169,8 +175,9 @@ def on_reset() -> None:
     load_values(FIELDS, dflt)
 
 
-def assumptions_tab(top_html: str) -> None:
-    """Every value the case sets, editable, under the result or the message that replaces it."""
+def assumptions_tab(top_html: str, end_html: str = "") -> None:
+    """Every value the case sets, editable, under the result or the message that replaces it. `end_html` repeats a
+    message just above Reset, where a change near the bottom of the tab is made."""
     with tabs[1]:
         if not tabs[1].open:
             return
@@ -185,6 +192,8 @@ def assumptions_tab(top_html: str) -> None:
         for j in range(0, len(fs), 3):
             for col, f in zip(st.columns(3), fs[j : j + 3], strict=False):
                 render(f, dflt, col)
+        if end_html:
+            st.html(end_html)
         st.button("Reset these assumptions", on_click=on_reset_assumptions, key="reset_assumptions")
 
 
@@ -209,7 +218,8 @@ def pod_why(pod: str, caps: pd.DataFrame, giving: bool) -> str:
         return load
     if pd.isna(r["pipeline_coverage"]):
         return load
-    return f"open pipeline {r['pipeline_coverage']:.1f} times the quota left to close, {deal}"
+    # Where load is not the reason, the pod's win rate and deal size are, so they come first.
+    return f"{deal}, open pipeline {r['pipeline_coverage']:.1f} times the quota left to close"
 
 
 # --------------------------------------------------------------------------
@@ -256,10 +266,16 @@ with tabs[0]:
     try:
         res, phased = cached_plan(key)
     except RuntimeError:
-        box = T.problem_block("No plan fits these inputs together. Undo the last change or press Reset.")
+        message = "No plan fits these inputs together. Undo the last change or press Reset."
+        box = T.problem_block(message, "The plan, numbers and charts come back as soon as a plan fits these inputs.")
         with result_area:
             st.html(box)
-        assumptions_tab(box)
+        assumptions_tab(box, end_html=box)
+        # Evidence and Method read the plan too, so they say the same instead of staying blank.
+        for later in (tabs[2], tabs[3]):
+            with later:
+                if later.open:
+                    st.html(T.problem_block(message, "This tab shows once a plan fits these inputs."))
         st.html(T.footer("", LINKS))
         st.stop()
     settings, inputs = _model(key)
@@ -305,9 +321,12 @@ with tabs[0]:
         ],
     )
     with result_area:
-        st.html(how_desk)
-        st.html(T.result_block(line.chip, line.tone, line.sentence, flip_text, settings_line, "", settings_line))
-        st.html(how_phone)
+        # One element, so the page adds no gap between the parts (the phone copy of the terms is hidden on desktop).
+        st.html(
+            how_desk
+            + T.result_block(line.chip, line.tone, line.sentence, flip_text, settings_line, "", settings_line)
+            + how_phone
+        )
 
     with right:
         routed_basis = (
@@ -328,17 +347,17 @@ with tabs[0]:
                 ]
             )
         )
-        # In millions to two decimals, rounded so the steps shown add up to the change shown (as in the verdict).
-        shown, total_m = reconciled_millions([n.cap_step, n.move_step, n.route_step])
+        # In the Gain box's unit ($M from $1M up, $K below), rounded so the steps add up to the change shown.
+        unit = bridge_unit([n.cap_step, n.move_step, n.route_step])
+        shown, total_m = reconciled([n.cap_step, n.move_step, n.route_step], unit)
         labels = ["Deal cap", "Rep moves", "Routing", "Net change"]
         vals = [*shown, total_m]
         back = "more than make it back" if total_m > 0 else ("make it back" if total_m == 0 else "do not make it back")
         st.html(
             T.chart_title(
                 f"Change in projected new ARR for {QUARTER}, against today’s {money(n.current)}",
-                "Today, reps work every deal they hold, even past what they can carry. They close those extra deals at "
-                f"half the win rate. The plan caps each rep at {values['sla']} open deals, so it drops that extra work "
-                f"first. Moving reps and routing leads {back}. Each step starts where the last one ended.",
+                "Today reps work deals past what they can carry, at half the win rate. The plan caps each rep at "
+                f"{values['sla']} open deals, so it drops that work first. Moving reps and routing leads {back}.",
             )
         )
         # A waterfall: each lever starts where the previous one ended, so the bars walk from today to the plan.
@@ -351,12 +370,12 @@ with tabs[0]:
                 decreasing=dict(marker=dict(color=T.LIGHT)),
                 totals=dict(marker=dict(color=T.INK)),
                 connector=dict(line=dict(color=T.RULE, width=1)),
-                text=[("up to<br>" if i == 2 and v > 0 else "") + m2(v, signed=True) for i, v in enumerate(vals)],
+                text=[("up to<br>" if i == 2 and v > 0 else "") + unit.fmt(v, signed=True) for i, v in enumerate(vals)],
                 textposition="outside",
                 textfont=dict(color=T.INK),
                 cliponaxis=False,
                 constraintext="none",
-                hovertemplate="%{x}: %{y:$,.2f}M<extra></extra>",
+                hovertemplate="%{x}: %{y:$,." + str(unit.places) + "f}" + unit.suffix + "<extra></extra>",
             )
         )
         levels = [0.0]
@@ -364,18 +383,25 @@ with tabs[0]:
             levels.append(levels[-1] + v)
         levels.append(total_m)
         span = (max(levels) - min(min(levels), 0.0)) or 1
-        T.base_layout(fig, height=250, showlegend=False)
+        T.base_layout(fig, height=220, showlegend=False)
         fig.update_layout(margin=dict(l=10, r=10, t=10, b=6))
         fig.update_xaxes(tickangle=0)
         # Room above the tallest bar and below the lowest for their labels, so nothing clips on a phone.
         lo_y, hi_y = min(min(levels), 0.0) - 0.25 * span, max(levels) + 0.3 * span
-        step = 0.5 if span <= 2 else 1.0
-        ticks = [round(k * step, 2) for k in range(math.floor(lo_y / step), math.ceil(hi_y / step) + 1)]
+        # A round tick step that gives at most five ticks, however wide the swing.
+        raw = (hi_y - lo_y) / 5
+        mag = 10 ** math.floor(math.log10(raw))
+        step = next(m * mag for m in (1, 2, 2.5, 5, 10) if m * mag >= raw)
+        ticks = [round(k * step, 6) for k in range(math.floor(lo_y / step), math.ceil(hi_y / step) + 1)]
         ticks = [t_ for t_ in ticks if lo_y <= t_ <= hi_y]
+        tick_places = 1 if unit is MILLIONS and step < 1 else 0
         fig.update_yaxes(
             range=[lo_y, hi_y],
             tickvals=ticks,
-            ticktext=["$0" if t_ == 0 else ("−" if t_ < 0 else "") + f"${abs(t_):.1f}M" for t_ in ticks],
+            ticktext=[
+                "$0" if t_ == 0 else ("−" if t_ < 0 else "") + f"${abs(t_):,.{tick_places}f}{unit.suffix}"
+                for t_ in ticks
+            ],
             title=T.axis_title("Change in new ARR"),
         )
         fig.add_hline(y=0, line=dict(color=T.RULE, width=1))
@@ -551,8 +577,8 @@ with tabs[2]:
         sig = fq["step3_significance"]
         z = sig[sig["cohort_quarter"] == "2025-Q2"].set_index("segment")["z_score"]
         st.markdown(
-            f"Only PLG and Mid-Market drop in 2025-Q2 (z = {z['PLG_Self_Serve']:.1f} and {z['Mid_Market']:.1f}). Net of "
-            f"the control, the drop holds at {-did_post.max():.1f} to {-did_post.min():.1f} points in every quarter "
+            f"Only PLG and Mid-Market drop in 2025-Q2 (z = {_minus(z['PLG_Self_Serve'])} and "
+            f"{_minus(z['Mid_Market'])}). Net of the control, the drop holds at {-did_post.max():.1f} to {-did_post.min():.1f} points in every quarter "
             "since. The comparison rests on one quarter before the change, so the next step is a test: restore the old "
             "setup flow for half of new PLG and Mid-Market workspaces, with setup completion within 14 days as the "
             "primary metric, read once after every workspace has had its full 14 days."

@@ -56,8 +56,8 @@ h2, h3, h4 {{ margin-top: 0.4rem; }}
 .wb-how {{ border-top: 1px solid {RULE}; border-bottom: 1px solid {RULE}; padding: 6px 0 8px; margin: 2px 0 8px;
           font-size: 13.5px; line-height: 1.5; color: {INK}; }}
 .wb-how .wb-how-t {{ font: 600 11.5px/1.4 {SANS}; letter-spacing: .05em; text-transform: uppercase; color: {MUTED};
-                    margin-bottom: 3px; }}
-.wb-how p {{ margin: 0 0 3px; }}
+                    margin-right: 4px; }}
+.wb-how p {{ margin: 0 0 2px; font-size: 13.5px; line-height: 1.5; }}
 details.wb-how {{ display: none; }}
 details.wb-how summary {{ cursor: pointer; font: 600 12px/1.6 {SANS}; letter-spacing: .05em; text-transform: uppercase;
                          color: {MUTED}; }}
@@ -71,7 +71,7 @@ details.wb-how summary {{ cursor: pointer; font: 600 12px/1.6 {SANS}; letter-spa
 .wb-v.breach {{ color: {RED}; }}
 .wb-d {{ font-size: 12.5px; color: {MUTED}; }}
 .wb-grp {{ font: 600 12px/1 {SANS}; letter-spacing: .05em; text-transform: uppercase; color: {MUTED}; margin: 6px 0 2px; }}
-.wb-grp em {{ font-style: normal; text-transform: none; letter-spacing: 0; font-weight: 500; }}
+.wb-grp em {{ font-style: normal; font-weight: 400; }}
 .wb-derived {{ font-size: 12.5px; color: {MUTED}; margin: 0 0 6px; }}
 .wb-ct {{ font-size: 15px; font-weight: 600; color: {INK}; margin: 0; }}
 .wb-cs {{ font-size: 13px; color: {MUTED}; margin: 2px 0 0; }}
@@ -160,11 +160,13 @@ def result_block(
     )
 
 
-def problem_block(message: str) -> str:
-    """Shown where the result goes when no plan fits the inputs. Inputs stay on screen to fix it."""
+def problem_block(message: str, after: str = "") -> str:
+    """Shown where the result goes when the inputs cannot be priced. Inputs stay on screen to fix it. `after` says
+    what comes back once they can."""
+    note = f'<span class="wb-flip">{escape(after)}</span>' if after else ""
     return (
         f'<div class="wb-res"><div class="wb-lab">Result for these inputs</div>'
-        f'<span class="wb-chip">Check the inputs</span>{escape(message)}</div>'
+        f'<span class="wb-chip">Check the inputs</span>{escape(message)}{note}</div>'
     )
 
 
@@ -187,13 +189,16 @@ def how_block(title: str, paragraphs: list[str]) -> tuple[str, str]:
     """The rule behind the result. Open above it on wide screens, a closed section under it on phones.
     Paragraphs are trusted HTML built by the app (escaped text with <b> or <i> marks)."""
     body = "".join(f"<p>{p_}</p>" for p_ in paragraphs)
-    desk = f'<div class="wb-how"><div class="wb-how-t">{escape(title)}</div>{body}</div>'
+    # On wide screens the title runs into the first line, so the rule takes no extra line.
+    run_in = f'<span class="wb-how-t">{escape(title)}</span> '
+    desk_body = "".join(f"<p>{run_in if i == 0 else ''}{p_}</p>" for i, p_ in enumerate(paragraphs))
+    desk = f'<div class="wb-how">{desk_body}</div>'
     phone = f'<details class="wb-how"><summary>{escape(title)}</summary>{body}</details>'
     return desk, phone
 
 
 def group_label(text: str, tag: str = "") -> str:
-    tag_html = f" <em>{escape(tag)}</em>" if tag else ""
+    tag_html = f" <em>· {escape(tag)}</em>" if tag else ""
     return f'<div class="wb-grp">{escape(text)}{tag_html}</div>'
 
 

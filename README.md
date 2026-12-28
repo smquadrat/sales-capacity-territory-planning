@@ -47,9 +47,9 @@ that rests on an assumption a test still has to check.
 sentence gives the reps moved, the leads routed and the projected gain, with the range it lands in for 8 of 10
 simulated quarters. Routing is labeled an upper bound because reps chose which leads to own. The five controls on the
 left each carry a short explanation. The four numbers are projected new ARR, the gain, reps moved and leads routed.
-The waterfall walks from today to the plan in millions, rounded so the steps add up: the deal cap costs $0.75M, the
-moves add $1.14M and routing adds up to $0.90M, for $1.29M. Beside the controls, each move comes with its reason in
-plain words.
+The waterfall walks from today to the plan in the Gain box’s unit, rounded so the steps add up: the deal cap costs
+$0.75M, the moves add $1.14M and routing adds up to $0.90M, for $1.29M. Beside the controls, each move comes with its
+reason in plain words.
 
 **Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today’s
 $17.87M stays put while the plan moves. On **Assumptions**, the six planning assumptions are explained and editable,
@@ -299,15 +299,15 @@ headcount.
 
 The same list is in `MODEL_LIMITATIONS` in `model/scenarios.py` and in the app.
 
-- **Pipeline:** each quarter is scored on the current open book, whitespace and lead queue. New reps don’t
-  create pipeline beyond sourcing whitespace.
+- **Pipeline:** each quarter is scored on the current open book, untouched accounts and lead queue. New reps
+  don’t create pipeline beyond opening deals in untouched accounts.
 - **Individual reps:** a moved rep is assumed to reach the new pod’s average win rate (trailing 365 days) once
   ramped. If the reps who move are below average, the gain is overstated.
 - **Cost of moves:** recruiting cost, territory carve-up, account continuity and attrition risk from
   reassignment are outside the objective.
 - **Overloaded reps:** today, work past a pod’s rated capacity is valued at half the pod win rate. The plan drops
   work past the deal cap. The data doesn’t show the real curve, so the sensitivity analysis varies the rate.
-- **Routing selection:** the gap between rep-owned and nurtured Tier 1 leads may partly reflect which accounts
+- **Routing selection:** the gap between rep-owned and self-serve Tier 1 leads may partly reflect which accounts
   reps chose. A routing holdout would settle it.
 - **Later quarters:** hiring sequence, pipeline seasonality and quota resets are handled by re-scoring the
   chosen plan. Nothing is optimized across quarters.
@@ -428,7 +428,7 @@ layers before running a mart, so every file runs on a fresh connection. Every ra
 (reps moved, leads routed, the projected gain with the range it lands in for 8 of 10 simulated quarters and the
 routing upper bound), the change that would flip it (the rep-owned conversion at which routing stops adding ARR,
 found by bisection in at most 12 solves), four numbers and a waterfall of the three bridge steps and the net change,
-in millions rounded so the steps add up. Five inputs sit beside it: the deal cap, the share of leads routed,
+rounded so the steps add up. It reads in $M from a $1M change up and in $K below, as the Gain box does. Five inputs sit beside it: the deal cap, the share of leads routed,
 rep-owned and self-serve conversion and moved-rep productivity, each with a short explanation. The moves sit beside
 them too, each with its reason in plain words. The null-company caveat follows them. Below are the rules for rolling the
 moves out. **Assumptions** holds the other six, explained and editable. The result says when any of them has changed.

@@ -106,31 +106,59 @@ def plan_numbers(result: OptimizationResult, phased: pd.DataFrame | None = None)
     )
 
 
-def reconciled_millions(steps: list[float]) -> tuple[list[float], float]:
-    """Steps and their total in millions to two decimals, rounded so the steps shown add up to the total shown.
+@dataclass(frozen=True)
+class BridgeUnit:
+    """The unit the bridge is shown in. It follows the net change, so the chart agrees with the Gain box: $M to two
+    decimals from $1M up, whole $K below."""
+
+    div: float
+    places: int
+    suffix: str
+
+    def fmt(self, x: float, signed: bool = False) -> str:
+        """A figure already in this unit, with a true minus: +$1.14M, −$0.75M, +$387K."""
+        sign = "+" if signed and x > 0 else ("−" if x < 0 else "")
+        return f"{sign}${abs(x):,.{self.places}f}{self.suffix}"
+
+
+MILLIONS = BridgeUnit(1e6, 2, "M")
+THOUSANDS = BridgeUnit(1e3, 0, "K")
+
+
+def bridge_unit(steps: list[float]) -> BridgeUnit:
+    return MILLIONS if abs(float(_half_up(sum(steps) / 1e6, 2))) >= 1.0 else THOUSANDS
+
+
+def reconciled(steps: list[float], unit: BridgeUnit = MILLIONS) -> tuple[list[float], float]:
+    """Steps and their total in the given unit, rounded so the steps shown add up to the total shown.
 
     Each step is rounded on its own first. If they then miss the rounded total, the step with the largest rounding
-    error takes the difference, a hundredth at a time (largest-remainder rounding).
+    error takes the difference, one grain at a time (largest-remainder rounding).
     """
-    total = float(_half_up(sum(steps) / 1e6, 2))
-    shown = [float(_half_up(x / 1e6, 2)) for x in steps]
-    diff = round(total - sum(shown), 2)
+    grain = 10.0**-unit.places
+    total = float(_half_up(sum(steps) / unit.div, unit.places))
+    shown = [float(_half_up(x / unit.div, unit.places)) for x in steps]
+    diff = round(total - sum(shown), unit.places)
     # Shown too high in total: take from the step rounded up the most. Too low: add to the one rounded down the most.
     sign = 1.0 if diff > 0 else -1.0
-    order = sorted(range(len(steps)), key=lambda i: sign * (steps[i] / 1e6 - shown[i]), reverse=True)
+    order = sorted(range(len(steps)), key=lambda i: sign * (steps[i] / unit.div - shown[i]), reverse=True)
     i = 0
-    while abs(diff) > 1e-9 and order:
+    while abs(diff) > grain / 2 and order:
         k = order[i % len(order)]
-        shown[k] = round(shown[k] + 0.01 * sign, 2)
-        diff = round(diff - 0.01 * sign, 2)
+        shown[k] = round(shown[k] + grain * sign, unit.places)
+        diff = round(diff - grain * sign, unit.places)
         i += 1
     return shown, total
 
 
+def reconciled_millions(steps: list[float]) -> tuple[list[float], float]:
+    """Steps and their total in millions to two decimals, rounded so the steps shown add up to the total shown."""
+    return reconciled(steps, MILLIONS)
+
+
 def m2(x: float, signed: bool = False) -> str:
     """A figure already in millions, with two decimals and a true minus: +$1.14M, −$0.75M."""
-    sign = "+" if signed and x > 0 else ("−" if x < 0 else "")
-    return f"{sign}${abs(x):.2f}M"
+    return MILLIONS.fmt(x, signed)
 
 
 def bridge_thousands(result: OptimizationResult) -> list[tuple[str, int]]:
@@ -172,8 +200,9 @@ def result_line(n: PlanNumbers) -> ResultLine:
         if n.p10 is not None
         else ""
     )
-    # The bridge steps as the chart shows them, rounded so they add up to the gain.
-    (cap_m, move_m, route_m), _ = reconciled_millions([n.cap_step, n.move_step, n.route_step])
+    # The bridge steps as the chart shows them, in its unit, rounded so they add up to the gain.
+    unit = bridge_unit([n.cap_step, n.move_step, n.route_step])
+    (cap_m, move_m, route_m), _ = reconciled([n.cap_step, n.move_step, n.route_step], unit)
     if n.gain > 0.5:
         second = f" Projected new ARR for {QUARTER} rises {money(n.gain)} ({pct(n.gain_pct)}).{rng}"
         tone, chip = "ok", ""
@@ -188,14 +217,14 @@ def result_line(n: PlanNumbers) -> ResultLine:
         tone, chip = "edge", ""
     if n.route_step > 0.5:
         third = (
-            f" Routing adds up to {m2(route_m)}, an upper bound until a holdout (a random set of eligible leads left "
-            "without a rep) measures what a rep adds."
+            f" Routing adds up to {unit.fmt(route_m)}, an upper bound until a holdout (a random set of eligible leads "
+            "left without a rep) measures what a rep adds."
         )
     else:
         third = ""
     detail = (
-        f"Bridge: deal cap {m2(cap_m, signed=True)}, moves {m2(move_m, signed=True)}, "
-        f"routing {m2(route_m, signed=True)}."
+        f"Bridge: deal cap {unit.fmt(cap_m, signed=True)}, moves {unit.fmt(move_m, signed=True)}, "
+        f"routing {unit.fmt(route_m, signed=True)}."
     )
     return ResultLine(chip, tone, first + second + third, detail)
 

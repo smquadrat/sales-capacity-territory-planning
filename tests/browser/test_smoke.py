@@ -182,7 +182,7 @@ def test_every_screen_fits_and_every_chart_is_named(browser: object, url: str, w
                 kinds = {d["type"] for d in chart["data"]}
                 horizontal = all(d["orientation"] == "h" for d in chart["data"] if d["type"] in ("waterfall", "bar"))
                 if "waterfall" in kinds or "bar" in kinds and horizontal:
-                    # Rows or columns of labelled steps: the value axis carries the title.
+                    # Rows or columns of labeled steps: the value axis carries the title.
                     assert chart["x"] if horizontal else chart["y"], f"value axis untitled: {where}"
                 else:
                     assert chart["x"] and chart["y"], f"axis untitled: {where}"

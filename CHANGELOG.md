@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.1: Review fixes
+
+- The first screen fits at 1280 by 900: the terms run as one paragraph and the bridge note is shorter.
+- The bridge reads in $K when the net change is under $1M, matching the Gain box. Its ticks scale to any swing.
+- When no plan fits, the Evidence and Method tabs say so instead of staying blank. On the Assumptions tab the message also sits by Reset.
+- Receiving pods lead with win rate and deal size in each move’s reason.
+- True minus signs on the Evidence z-scores. Method says untouched accounts and self-serve, as the other tabs do.
+
 ## v4.3.0: Terms up front and a bridge that adds up
 
 - A short block under the title defines pod, Tier 1 lead, routable lead and the deal cap, before the result. On a phone it folds under the result.
