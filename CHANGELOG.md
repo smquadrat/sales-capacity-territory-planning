@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.2.1: Reset works
+
+- Reset and Reset these assumptions now restore every input on screen. Before, they reran the app but the inputs kept their edits.
+- If no plan fits the inputs, one plain sentence replaces the result and the Assumptions tab stays usable.
+
 ## v4.2.0: Explained controls and an Assumptions tab
 
 - Each of the five Plan controls prints a short explanation under it.

@@ -60,7 +60,9 @@ def load_values(fields: Iterable[Field], values: dict[str, Any]) -> None:
         if f.key in values:
             st.session_state[state_key(f)] = values[f.key]
             if f.where != "bench":
-                st.session_state.pop(widget_key(f), None)  # the widget rebuilds from the stored value
+                # Write the widget's own key too. Deleting it is not enough: a widget on screen sends its
+                # old value back with the rerun and keeps showing it.
+                st.session_state[widget_key(f)] = values[f.key]
 
 
 def current(f: Field, defaults: dict[str, Any]) -> Any:

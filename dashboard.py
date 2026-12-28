@@ -162,7 +162,28 @@ def cached_benchmark() -> pd.DataFrame:
 
 
 def on_reset() -> None:
+    """Back to the first load, with the defaults written into every input so none keeps an edit."""
     clear_all()
+    load_values(FIELDS, dflt)
+
+
+def assumptions_tab(top_html: str) -> None:
+    """Every value the case sets, editable, under the result or the message that replaces it."""
+    with tabs[1]:
+        if not tabs[1].open:
+            return
+        st.html(top_html)
+        st.html(
+            T.note(
+                f"These values are set for this case. Change any of them and the result above updates. Headcount stays "
+                f"at {inputs0.current_headcount}."
+            )
+        )
+        fs = [f for f in FIELDS if f.where == "tab"]
+        for j in range(0, len(fs), 3):
+            for col, f in zip(st.columns(3), fs[j : j + 3], strict=False):
+                render(f, dflt, col)
+        st.button("Reset these assumptions", on_click=on_reset_assumptions, key="reset_assumptions")
 
 
 def on_reset_assumptions() -> None:
@@ -231,8 +252,12 @@ with tabs[0]:
     key = tuple(sorted(values.items()))
     try:
         res, phased = cached_plan(key)
-    except RuntimeError as exc:
-        st.error(f"The optimizer found no plan for these inputs ({exc}). Reset puts the defaults back.")
+    except RuntimeError:
+        box = T.problem_block("No plan fits these inputs together. Undo the last change or press Reset.")
+        with result_area:
+            st.html(box)
+        assumptions_tab(box)
+        st.html(T.footer("", LINKS))
         st.stop()
     settings, inputs = _model(key)
     n = plan_numbers(res, phased)
@@ -396,24 +421,9 @@ with tabs[0]:
 # Assumptions: the planning limits set for this case, editable, with the result on top
 # --------------------------------------------------------------------------
 
-with tabs[1]:
-    if tabs[1].open:
-        st.html(
-            T.result_block(
-                line.chip, line.tone, line.sentence, "", settings_line, "", f"{QUARTER} · {n.headcount} reps"
-            )
-        )
-        st.html(
-            T.note(
-                f"These values are set for this case. Change any of them and the result above updates. Headcount stays "
-                f"at {inputs0.current_headcount}."
-            )
-        )
-        fs = [f for f in FIELDS if f.where == "tab"]
-        for j in range(0, len(fs), 3):
-            for col, f in zip(st.columns(3), fs[j : j + 3], strict=False):
-                render(f, dflt, col)
-        st.button("Reset these assumptions", on_click=on_reset_assumptions, key="reset_assumptions")
+assumptions_tab(
+    T.result_block(line.chip, line.tone, line.sentence, "", settings_line, "", f"{QUARTER} · {n.headcount} reps")
+)
 
 # --------------------------------------------------------------------------
 # Evidence: how the planted problems were found, rendered only when open
