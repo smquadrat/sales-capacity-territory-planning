@@ -7,3 +7,5 @@ data/*.duckdb.wal
 .streamlit/secrets.toml
 data/*.tmp
 data/*.tmp.wal
+# Screenshot comparison output (scripts/check_screens.py)
+screens/

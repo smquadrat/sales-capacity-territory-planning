@@ -33,9 +33,9 @@ comes from this model. [A short summary of the model](https://sebastianquadrat.c
 
 ## The app
 
-[![The app’s first screen: the plan sentence, five explained controls, four numbers and a waterfall from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
+[![The app’s first screen: the terms used, the plan sentence, the explained controls, four numbers and a waterfall from today to the plan](docs/app_first_screen.png)](https://sales-capacity-planning.streamlit.app/)
 
-The first screen of the [interactive demo](https://sales-capacity-planning.streamlit.app/) at default settings, on
+The top of the [interactive demo](https://sales-capacity-planning.streamlit.app/) at default settings, on
 synthetic data. The demo runs the model on one quarter at a time. The comparisons across many companies below run
 from the command line. The demo may take a minute to wake if nobody has opened it recently.
 
@@ -43,11 +43,13 @@ from the command line. The demo may take a minute to wake if nobody has opened i
 quarter for a synthetic company with known problems and separates the part of the gain that is solid from the part
 that rests on an assumption a test still has to check.
 
-**How to read it.** The plan sentence gives the reps moved, the leads routed and the projected gain with its P10 to
-P90 range. Routing is labeled an upper bound because reps chose which leads to own. The five controls on the left each carry
-a short explanation. The four numbers are projected new ARR, the gain, reps moved and leads routed. The waterfall
-walks from today to the plan: the deal cap costs $751K, the moves add $1,138K and routing adds up to $905K. Below
-it, each move comes with its reason.
+**How to read it.** The page opens with the terms it uses: pod, Tier 1 lead, routable lead and deal cap. The plan
+sentence gives the reps moved, the leads routed and the projected gain, with the range it lands in for 8 of 10
+simulated quarters. Routing is labeled an upper bound because reps chose which leads to own. The five controls on the
+left each carry a short explanation. The four numbers are projected new ARR, the gain, reps moved and leads routed.
+The waterfall walks from today to the plan in millions, rounded so the steps add up: the deal cap costs $0.75M, the
+moves add $1.14M and routing adds up to $0.90M, for $1.29M. Beside the controls, each move comes with its reason in
+plain words.
 
 **Try this.** Lower rep-owned conversion toward 39% and routing stops adding ARR. Change the deal cap and today’s
 $17.87M stays put while the plan moves. On **Assumptions**, the six planning assumptions are explained and editable,
@@ -67,7 +69,7 @@ or customer data is used.
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python data/generate_synthetic_gtm.py   # builds data/gtm.duckdb
-pytest -v                               # 62 tests
+pytest -v                               # 85 tests
 streamlit run dashboard.py              # the workbench app, builds the warehouse if missing
 python -m model.checks                  # company and null studies, property checks, range stability (about three minutes)
 ```
@@ -176,7 +178,7 @@ did not trip the alert. The dip is labeled in 18 and the API signal rejected in 
 
 The plan still moves 1 to 3 reps in every null company, for a gain of 2.2% to 5.5% from moves. The reps go to
 Enterprise pods, where large pools of untouched accounts and bigger deals make a rep worth more. That gain rests on
-the whitespace assumption (a fifth of untouched accounts qualify when a rep has capacity). So part of any moves gain,
+the whitespace assumption (a fifth of untouched accounts qualify when a rep has capacity). So part of any gain from moves,
 including the planted company’s, comes from whitespace and deal size and has nothing to do with the diagnosed imbalance.
 
 The null run also exposed a SQL bug. A pod that had already met its quota had no remaining quota, so its coverage was
@@ -422,14 +424,15 @@ layers before running a mart, so every file runs on a fresh connection. Every ra
 
 ### App details
 
-**Plan** opens on the plan sentence
-(reps moved, leads routed, the projected gain with its P10 to P90 range and the routing upper bound), the nearest
-change that would flip it (the rep-owned conversion at which routing stops adding ARR, found by bisection in at most
-12 solves), four numbers and a waterfall of the three bridge steps and the net change.
-Five inputs sit beside it: the deal cap, the share of leads routed, rep-owned and self-serve conversion and moved-rep
-productivity, each with a short explanation. **Assumptions** holds the other six, explained and editable. The result
-says when any of them has changed. Below are the moves, each with its reason, the null-company caveat and the rules
-for rolling the moves out. **Evidence** has the planted problems and decoys against what the SQL reported, the setup break with both control
+**Plan** opens on the terms it uses (pod, Tier 1 lead, routable lead and deal cap), then the plan sentence
+(reps moved, leads routed, the projected gain with the range it lands in for 8 of 10 simulated quarters and the
+routing upper bound), the change that would flip it (the rep-owned conversion at which routing stops adding ARR,
+found by bisection in at most 12 solves), four numbers and a waterfall of the three bridge steps and the net change,
+in millions rounded so the steps add up. Five inputs sit beside it: the deal cap, the share of leads routed,
+rep-owned and self-serve conversion and moved-rep productivity, each with a short explanation. The moves sit beside
+them too, each with its reason in plain words. The null-company caveat follows them. Below are the rules for rolling the
+moves out. **Assumptions** holds the other six, explained and editable. The result says when any of them has changed.
+**Evidence** has the planted problems and decoys against what the SQL reported, the setup break with both control
 segments and the routing count from routable leads to the leads routed. **Method** has the objective and
 constraints, the choices built in, what the checks show and where the model stops. The pod table, hiring, the
 three-quarter ramp, sensitivity, the benchmark, the routable queue and the SQL are in this README and the code.
@@ -439,7 +442,14 @@ copied link always opens the default case. Reset returns to the first screen. On
 
 ### Tests
 
-`pytest -v` runs 62 tests covering:
+**Release checks.** `pytest` also runs `tests/test_limits.py`, which sets every input to its lowest and highest
+allowed value in every example and fails on a crash, an internal field name on screen or a page left without a result.
+`RUN_BROWSER_TESTS=1 pytest tests/browser` drives the app in Chromium: both Reset buttons, an example switched after
+edits, no sideways scroll at 390 px, a title on every chart axis and waterfall labels that add up. CI runs both.
+`python scripts/check_screens.py` captures every tab at 1280 and 390 px and lists any screen that changed against the
+approved images.
+
+`pytest -v` runs 85 tests covering:
 
 - deterministic generation, schema and integrity
 - layer builds and every mart block
@@ -453,6 +463,7 @@ copied link always opens the default case. Reset returns to the first screen. On
   the range across Monte Carlo seeds and property checks on random plan settings
 - the generated result line and flip against the model, edge cases, voice rules and a headless run of the app
   with every tab and Reset
+- every input at its lowest and highest allowed value (`tests/test_limits.py`)
 
 CI also runs `ruff check` and `ruff format --check`.
 

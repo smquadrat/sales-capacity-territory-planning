@@ -39,6 +39,9 @@ def money(x: float, signed: bool = False) -> str:
     return sign + body
 
 
+FLIP = "What would change the result:"
+
+
 def money_range(lo: float, hi: float) -> str:
     """Both ends in millions when either reaches a million, so a range reads in one unit."""
     if max(abs(lo), abs(hi)) >= 1e6:
@@ -103,6 +106,33 @@ def plan_numbers(result: OptimizationResult, phased: pd.DataFrame | None = None)
     )
 
 
+def reconciled_millions(steps: list[float]) -> tuple[list[float], float]:
+    """Steps and their total in millions to two decimals, rounded so the steps shown add up to the total shown.
+
+    Each step is rounded on its own first. If they then miss the rounded total, the step with the largest rounding
+    error takes the difference, a hundredth at a time (largest-remainder rounding).
+    """
+    total = float(_half_up(sum(steps) / 1e6, 2))
+    shown = [float(_half_up(x / 1e6, 2)) for x in steps]
+    diff = round(total - sum(shown), 2)
+    # Shown too high in total: take from the step rounded up the most. Too low: add to the one rounded down the most.
+    sign = 1.0 if diff > 0 else -1.0
+    order = sorted(range(len(steps)), key=lambda i: sign * (steps[i] / 1e6 - shown[i]), reverse=True)
+    i = 0
+    while abs(diff) > 1e-9 and order:
+        k = order[i % len(order)]
+        shown[k] = round(shown[k] + 0.01 * sign, 2)
+        diff = round(diff - 0.01 * sign, 2)
+        i += 1
+    return shown, total
+
+
+def m2(x: float, signed: bool = False) -> str:
+    """A figure already in millions, with two decimals and a true minus: +$1.14M, −$0.75M."""
+    sign = "+" if signed and x > 0 else ("−" if x < 0 else "")
+    return f"{sign}${abs(x):.2f}M"
+
+
 def bridge_thousands(result: OptimizationResult) -> list[tuple[str, int]]:
     """The bridge in whole thousands. The end value is the start plus the rounded steps, so it sums exactly."""
     w = result.waterfall["arr_usd"].to_numpy()
@@ -137,13 +167,19 @@ def result_line(n: PlanNumbers) -> ResultLine:
         moves = f"The model keeps every one of {n.headcount} reps in place"
     routing = f"routes {n.routed} of {n.routable} routable Tier 1 leads" if n.routed else "routes no leads"
     first = f"{moves} and {routing}."
-    rng = f", with a P10 to P90 range of {money_range(n.p10, n.p90)}" if n.p10 is not None else ""
+    rng = (
+        f" In 8 of 10 simulated quarters the change lands between {money_range(n.p10, n.p90).replace(' to ', ' and ')}."
+        if n.p10 is not None
+        else ""
+    )
+    # The bridge steps as the chart shows them, rounded so they add up to the gain.
+    (cap_m, move_m, route_m), _ = reconciled_millions([n.cap_step, n.move_step, n.route_step])
     if n.gain > 0.5:
-        second = f" Projected new ARR for {QUARTER} rises {money(n.gain)} ({pct(n.gain_pct)}){rng}."
+        second = f" Projected new ARR for {QUARTER} rises {money(n.gain)} ({pct(n.gain_pct)}).{rng}"
         tone, chip = "ok", ""
     elif n.gain < -0.5:
         second = (
-            f" Projected new ARR for {QUARTER} falls {money(-n.gain)} ({pct(-n.gain_pct)}){rng}. "
+            f" Projected new ARR for {QUARTER} falls {money(-n.gain)} ({pct(-n.gain_pct)}).{rng} "
             "Enforcing the deal cap costs more this quarter than the moves and routing add."
         )
         tone, chip = "edge", "Plan below today"
@@ -152,20 +188,20 @@ def result_line(n: PlanNumbers) -> ResultLine:
         tone, chip = "edge", ""
     if n.route_step > 0.5:
         third = (
-            f" Routing adds up to {money(n.route_step)}, an upper bound until a holdout measures how well reps "
-            "convert leads they did not choose."
+            f" Routing adds up to {m2(route_m)}, an upper bound until a holdout (a random set of eligible leads left "
+            "without a rep) measures what a rep adds."
         )
     else:
         third = ""
     detail = (
-        f"Bridge: deal cap {money(n.cap_step, signed=True)}, moves {money(n.move_step, signed=True)}, "
-        f"routing {money(n.route_step, signed=True)}."
+        f"Bridge: deal cap {m2(cap_m, signed=True)}, moves {m2(move_m, signed=True)}, "
+        f"routing {m2(route_m, signed=True)}."
     )
     return ResultLine(chip, tone, first + second + third, detail)
 
 
 # ---------------------------------------------------------------------------
-# Nearest flip: the rep-owned conversion at which routing adds nothing
+# What would change the result: the rep-owned conversion at which routing adds nothing
 # ---------------------------------------------------------------------------
 
 
@@ -224,9 +260,9 @@ def routing_flip(
 
 def flip_line(flip: Flip, capture: float, conv_now: float) -> str:
     if capture <= 0:
-        return "Nearest flip: routing is off because no share of the routable leads may be routed."
+        return f"{FLIP} routing is off because no share of the routable leads may be routed."
     if flip.conversion is None:
-        return "Nearest flip: routing adds nothing even at 95% rep-owned conversion under these limits."
+        return f"{FLIP} routing adds nothing even at 95% rep-owned conversion under these limits."
     at = f"about {pct(flip.conversion, 0)}"
     if flip.routing_on:
         rest = (
@@ -234,9 +270,9 @@ def flip_line(flip: Flip, capture: float, conv_now: float) -> str:
             if flip.rest > 0.5
             else f"the deal cap and the moves change ARR by {money(flip.rest, signed=True)}"
         )
-        return f"Nearest flip: if rep-owned conversion falls to {at}, routing adds nothing and {rest}."
+        return f"{FLIP} if rep-owned conversion falls to {at}, routing adds nothing and {rest}."
     # Close to the threshold a whole percent can read as the same number, so give one decimal.
     return (
-        f"Nearest flip: routing adds nothing at {pct(conv_now)} rep-owned conversion. "
+        f"{FLIP} routing adds nothing at {pct(conv_now)} rep-owned conversion. "
         f"It starts to add value above {pct(flip.conversion)}."
     )

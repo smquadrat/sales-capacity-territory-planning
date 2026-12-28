@@ -57,8 +57,9 @@ def test_result_line_at_defaults(base):
     line = result_line(n)
     assert line.sentence == (
         "The model moves 7 of 49 reps and routes 196 of 326 routable Tier 1 leads. Projected new ARR for Q3 2026 "
-        "rises $1.29M (7.2%), with a P10 to P90 range of $0.25M to $2.45M. Routing adds up to $905K, an upper "
-        "bound until a holdout measures how well reps convert leads they did not choose."
+        "rises $1.29M (7.2%). In 8 of 10 simulated quarters the change lands between $0.25M and $2.45M. Routing adds "
+        "up to $0.90M, an upper bound until a holdout (a random set of eligible leads left without a rep) "
+        "measures what a rep adds."
     )
     assert line.chip == "" and line.tone == "ok"
 
@@ -97,8 +98,8 @@ def test_flip_is_the_true_point(inputs, base):
     assert route_step(f.conversion - 0.002) < 100
     assert route_step(f.conversion + 0.002) > 100
     assert flip_line(f, s.pql_capture, inputs.tier1_ae_conversion) == (
-        "Nearest flip: if rep-owned conversion falls to about 39%, routing adds nothing and the plan still gains "
-        "$387K from the deal cap and the moves."
+        "What would change the result: if rep-owned conversion falls to about 39%, routing adds nothing and the plan "
+        "still gains $387K from the deal cap and the moves."
     )
 
 
@@ -111,7 +112,8 @@ def test_below_the_flip_routing_adds_nothing(inputs, base):
     f2 = routing_flip(replace(inputs, tier1_ae_conversion=0.39), s)
     assert not f2.routing_on
     assert flip_line(f2, s.pql_capture, 0.39) == (
-        "Nearest flip: routing adds nothing at 39.0% rep-owned conversion. It starts to add value above 39.3%."
+        "What would change the result: routing adds nothing at 39.0% rep-owned conversion. "
+        "It starts to add value above 39.3%."
     )
 
 
@@ -124,7 +126,7 @@ def test_no_routing_when_capture_is_zero(inputs):
     line = result_line(plan_numbers(r))
     assert "routes no leads" in line.sentence and "routing step" not in line.sentence
     assert flip_line(routing_flip(inputs, s), 0.0, inputs.tier1_ae_conversion).startswith(
-        "Nearest flip: routing is off"
+        "What would change the result: routing is off"
     )
 
 
@@ -227,14 +229,19 @@ def test_app_runs_every_tab_and_reset():
     text = _all_text(at)
     # The plan sentence carries the range and the routing upper bound. The gain carries the share of draws.
     assert "moves 7 of 49 reps" in before and "rises $1.29M (7.2%)" in before
-    assert "with a P10 to P90 range of $0.25M to $2.45M" in before
-    assert "Routing adds up to $905K, an upper bound" in before
-    assert "above today in 95% of 2,000 draws" in text and "top scores down to 95" in text
-    # Each move says why, with the numbers the talk track uses.
-    assert "Mid-Market East: 190% of rated load, 13% win rate on a $36K median deal" in text
-    assert "Enterprise East: 3.2x pipeline coverage, 28% win rate on a $121K median deal" in text
+    assert "In 8 of 10 simulated quarters the change lands between $0.25M and $2.45M" in before
+    assert "Routing adds up to $0.90M, an upper bound" in before
+    assert "above today in 95% of 2,000 simulated quarters" in text and "top scores down to 95" in text
+    # The terms are defined above the result.
+    assert "Terms used here" in text and "is <b>routable</b> when it has no rep" in text
+    # Each move says why, in plain words, with the numbers the talk track uses.
+    assert "Mid-Market East: reps hold 1.9 times the deals they can work, 13% win rate on a $36K median deal" in text
+    assert (
+        "Enterprise East: open pipeline 3.2 times the quota left to close, 28% win rate on a $121K median deal" in text
+    )
     assert "Q3 2026 new ARR" in text
-    assert "AI-native West: 1.8x pipeline coverage" in text
+    assert "AI-native West: open pipeline 1.8 times the quota left to close" in text
+    assert "rated load" not in text and "pipeline coverage" not in text
     assert "moves 1 to 3 reps toward untouched Enterprise accounts, a 2.2% to 5.5% gain" in text
     assert "Rolling out the moves" in text
     # Synthetic is said once, in the header. The bridge is a waterfall that walks from today to the plan.
@@ -244,9 +251,12 @@ def test_app_runs_every_tab_and_reset():
 
     bridge = _json.loads(at.get("plotly_chart")[0].proto.spec)["data"][0]
     assert bridge["type"] == "waterfall" and bridge["measure"] == ["relative", "relative", "relative", "total"]
+    # In $M, rounded so the steps shown add up to the change shown.
+    assert bridge["y"] == [-0.75, 1.14, 0.9, 1.29]
+    assert bridge["text"] == ["−$0.75M", "+$1.14M", "up to<br>+$0.90M", "+$1.29M"]
     # A tighter deal cap changes the plan and the settings line, never today's number.
     at.number_input(key="sla").set_value(10).run()
-    assert "Deal cap 10 per rep" in _res(at) and "from $17.87M today" in _all_text(at)
+    assert "the most open deals one rep can work, 10 here" in _all_text(at) and "from $17.87M today" in _all_text(at)
     # Reset returns to the first-load state.
     next(b for b in at.button if b.label == "Reset").click().run()
     assert _res(at) == before
@@ -254,11 +264,11 @@ def test_app_runs_every_tab_and_reset():
     at.session_state["tab"] = "Evidence"
     at.run()
     shown = _all_text(at)
-    assert "What the generator planted and what the analysis found" in shown
+    assert "Testing the analysis on planted problems" in shown
     assert not at.exception and "326 routable" in shown and "rejected the API signal in all 20" in shown
     assert "The dark part is the 196 the plan routes" in shown and "within AI-native" in shown
     routing = _json.loads(at.get("plotly_chart")[-1].proto.spec)["data"]
-    assert [t["name"] for t in routing] == ["Routed", "Left in nurture"]
+    assert [t["name"] for t in routing] == ["Routed", "Left to self-serve"]
     assert max(routing[0]["y"]) == 196
     at.session_state["tab"] = "Method"
     at.run()

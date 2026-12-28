@@ -12,6 +12,7 @@ the full test design live in the README and the repository.
 from __future__ import annotations
 
 import importlib.util
+import math
 import threading
 from pathlib import Path
 from typing import Any
@@ -28,12 +29,13 @@ from model.evidence import NULL_EVIDENCE as NE
 from model.evidence import RANGE_EVIDENCE as RE
 from model.narrative import (
     QUARTER,
-    bridge_thousands,
     flip_line,
+    m2,
     money,
     money_range,
     pct,
     plan_numbers,
+    reconciled_millions,
     result_line,
     routing_flip,
 )
@@ -200,11 +202,14 @@ def pod_why(pod: str, caps: pd.DataFrame, giving: bool) -> str:
     """One clause per pod from the capacity SQL: why reps leave it or join it."""
     r = caps.loc[pod]
     deal = f"{pct(r['win_rate_ttm'], 0)} win rate on a {money(r['median_won_acv_usd'])} median deal"
+    # Plain words for the SQL measures: load is open deals over what the reps can work, coverage is open pipeline
+    # over the quota still to close.
+    load = f"reps hold {r['opp_load_pct']:.1f} times the deals they can work, {deal}"
     if giving and r["pod_status"] == "OVER_ALLOCATED":
-        return f"{pct(r['opp_load_pct'], 0)} of rated load, {deal}"
+        return load
     if pd.isna(r["pipeline_coverage"]):
-        return f"{pct(r['opp_load_pct'], 0)} of rated load, {deal}"
-    return f"{r['pipeline_coverage']:.1f}x pipeline coverage, {deal}"
+        return load
+    return f"open pipeline {r['pipeline_coverage']:.1f} times the quota left to close, {deal}"
 
 
 # --------------------------------------------------------------------------
@@ -237,10 +242,8 @@ with tabs[0]:
         ):
             st.html(T.group_label(group, tag))
             fs = [f for f in FIELDS if f.where == "bench" and f.group == group]
-            for j in range(0, len(fs), 2):
-                cols = st.columns(2)
-                for col, f in zip(cols, fs[j : j + 2], strict=False):
-                    values[f.key] = render(f, dflt, col)
+            for f in fs:
+                values[f.key] = render(f, dflt)
             if group == "Tier 1 conversion":
                 gap_slot = st.empty()
         fixed_slot = st.empty()
@@ -290,22 +293,21 @@ with tabs[0]:
     )
     changed = [f for f in FIELDS if f.where == "tab" and abs(values[f.key] - dflt[f.key]) > 1e-9]
     n_changed = f" · {len(changed)} assumption{'s' if len(changed) > 1 else ''} changed" if changed else ""
-    settings_line = (
-        f"Deal cap {values['sla']} per rep · {values['capture']:.0f}% of routable leads · "
-        f"moved reps at {values['ramp']:.0f}% · headcount fixed at {n.headcount}{n_changed}"
+    # The terms are defined above the result, so the label line only says when the case has been changed.
+    settings_line = n_changed.lstrip(" ·")
+    how_desk, how_phone = T.how_block(
+        "Terms used here",
+        [
+            "A <b>pod</b> is a team of reps covering one segment and region. A <b>Tier 1 lead</b> is a signup that shows "
+            "all three signs of buying intent the model scores: three or more active developers, fast-growing API use "
+            "and an AI-native fit. It is <b>routable</b> when it has no rep, has not paid and signed up in the last 180 "
+            f"days. The <b>deal cap</b> is the most open deals one rep can work, {values['sla']} here.",
+        ],
     )
     with result_area:
-        st.html(
-            T.result_block(
-                line.chip,
-                line.tone,
-                line.sentence,
-                flip_text,
-                settings_line,
-                "",
-                f"{QUARTER} · {n.headcount} reps",
-            )
-        )
+        st.html(how_desk)
+        st.html(T.result_block(line.chip, line.tone, line.sentence, flip_text, settings_line, "", settings_line))
+        st.html(how_phone)
 
     with right:
         routed_basis = (
@@ -315,7 +317,7 @@ with tabs[0]:
         )
         donors = res.pod_plan.loc[res.pod_plan["shift"] < 0, "segment_focus"].map(SEG_LABEL).unique().tolist()
         moved_from = f"of {n.headcount}, out of {join_and(donors)}" if n.reps_moved and donors else f"of {n.headcount}"
-        gain_basis = f"above today in {pct(share_up, 0)} of 2,000 draws" if share_up is not None else ""
+        gain_basis = f"above today in {pct(share_up, 0)} of 2,000 simulated quarters" if share_up is not None else ""
         st.html(
             T.kpi_grid(
                 [
@@ -326,16 +328,17 @@ with tabs[0]:
                 ]
             )
         )
-        bridge = bridge_thousands(res)
-        steps = bridge[1:4]
-        net = bridge[4][1] - bridge[0][1]
+        # In millions to two decimals, rounded so the steps shown add up to the change shown (as in the verdict).
+        shown, total_m = reconciled_millions([n.cap_step, n.move_step, n.route_step])
         labels = ["Deal cap", "Rep moves", "Routing", "Net change"]
-        vals = [steps[0][1], steps[1][1], steps[2][1], net]
+        vals = [*shown, total_m]
+        back = "more than make it back" if total_m > 0 else ("make it back" if total_m == 0 else "do not make it back")
         st.html(
             T.chart_title(
                 f"Change in projected new ARR for {QUARTER}, against today’s {money(n.current)}",
-                "Today keeps every rep in place and counts deals past a pod’s rated capacity at half the win rate. The "
-                "deal cap drops that work, so it comes first as a cost. Each step starts where the last one ended.",
+                "Today, reps work every deal they hold, even past what they can carry. They close those extra deals at "
+                f"half the win rate. The plan caps each rep at {values['sla']} open deals, so it drops that extra work "
+                f"first. Moving reps and routing leads {back}. Each step starts where the last one ended.",
             )
         )
         # A waterfall: each lever starts where the previous one ended, so the bars walk from today to the plan.
@@ -348,66 +351,70 @@ with tabs[0]:
                 decreasing=dict(marker=dict(color=T.LIGHT)),
                 totals=dict(marker=dict(color=T.INK)),
                 connector=dict(line=dict(color=T.RULE, width=1)),
-                text=[
-                    ("up to<br>" if i == 2 else "") + f"{'+' if v >= 0 else '−'}${abs(v):,}K"
-                    for i, v in enumerate(vals)
-                ],
+                text=[("up to<br>" if i == 2 and v > 0 else "") + m2(v, signed=True) for i, v in enumerate(vals)],
                 textposition="outside",
                 textfont=dict(color=T.INK),
                 cliponaxis=False,
                 constraintext="none",
-                hovertemplate="%{y:$,.0f}K<extra></extra>",
+                hovertemplate="%{x}: %{y:$,.2f}M<extra></extra>",
             )
         )
         levels = [0.0]
         for v in vals[:3]:
             levels.append(levels[-1] + v)
-        span = (max(levels) - min(levels)) or 1
-        T.base_layout(fig, height=220, showlegend=False)
-        fig.update_layout(margin=dict(l=10, r=10, t=20, b=6))
+        levels.append(total_m)
+        span = (max(levels) - min(min(levels), 0.0)) or 1
+        T.base_layout(fig, height=250, showlegend=False)
+        fig.update_layout(margin=dict(l=10, r=10, t=10, b=6))
         fig.update_xaxes(tickangle=0)
-        lo_y, hi_y = min(levels) - 0.2 * span, max(levels) + 0.2 * span
-        step = 500 if span <= 1600 else 1000
-        ticks = [t_ for t_ in range(int(lo_y // step) * step, int(hi_y) + step, step) if lo_y <= t_ <= hi_y]
+        # Room above the tallest bar and below the lowest for their labels, so nothing clips on a phone.
+        lo_y, hi_y = min(min(levels), 0.0) - 0.25 * span, max(levels) + 0.3 * span
+        step = 0.5 if span <= 2 else 1.0
+        ticks = [round(k * step, 2) for k in range(math.floor(lo_y / step), math.ceil(hi_y / step) + 1)]
+        ticks = [t_ for t_ in ticks if lo_y <= t_ <= hi_y]
         fig.update_yaxes(
             range=[lo_y, hi_y],
             tickvals=ticks,
-            ticktext=[f"{'−' if t_ < 0 else ''}${abs(t_):,}K" for t_ in ticks],
+            ticktext=["$0" if t_ == 0 else ("−" if t_ < 0 else "") + f"${abs(t_):.1f}M" for t_ in ticks],
+            title=T.axis_title("Change in new ARR"),
         )
         fig.add_hline(y=0, line=dict(color=T.RULE, width=1))
         st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
 
-    # ---------------------------------------------------------------- moves
-    st.html('<div class="wb-hr"></div>')
-    st.markdown("#### Which reps move where")
-    mv = res.moves
-    if mv.empty:
-        st.markdown("No move adds ARR under these inputs, so every rep stays in place.")
-    else:
-        rows = []
-        for r in mv.itertuples():
-            frm = "New hire" if r.from_pod == "New hire" else pod_label(r.from_pod)
-            to = "Headcount reduction" if r.to_pod == "Headcount reduction" else pod_label(r.to_pod)
-            why_from = pod_why(r.from_pod, pods_cap, True) if r.from_pod in pods_cap.index else ""
-            why_to = pod_why(r.to_pod, pods_cap, False) if r.to_pod in pods_cap.index else ""
-            rows.append(
-                {
-                    "From": frm,
-                    "To": to,
-                    "Reps": str(int(r.reps)),
-                    "Why": f"{frm}: {why_from}. {to}: {why_to}." if why_from and why_to else "",
-                }
+    # ---------------------------------------------------------------- moves, beside the inputs
+    with right:
+        st.html('<div class="wb-hr"></div>')
+        st.html(T.chart_title("Which reps move where", "Each move goes where a rep’s quarter is worth more."))
+        mv = res.moves
+        if mv.empty:
+            st.markdown("No move adds ARR under these inputs, so every rep stays in place.")
+        else:
+            rows = []
+            for r in mv.itertuples():
+                frm = "New hire" if r.from_pod == "New hire" else pod_label(r.from_pod)
+                to = "Headcount reduction" if r.to_pod == "Headcount reduction" else pod_label(r.to_pod)
+                why_from = pod_why(r.from_pod, pods_cap, True) if r.from_pod in pods_cap.index else ""
+                why_to = pod_why(r.to_pod, pods_cap, False) if r.to_pod in pods_cap.index else ""
+                rows.append(
+                    {
+                        "From": frm,
+                        "To": to,
+                        "Reps": str(int(r.reps)),
+                        "Why": f"{frm}: {why_from}. {to}: {why_to}." if why_from and why_to else "",
+                    }
+                )
+            st.html(T.table_and_cards(rows, ["To", "Reps", "Why"]))
+        st.html(
+            T.note(
+                "A rep’s quarter is worth about the deals a rep can carry times the win rate times the deal size, so each "
+                "move goes where that product is higher and there are open deals or untouched accounts to work. "
+                f"On {NE['companies']:.0f} companies with nothing planted, the plan still moves {NE['reps_moved_lo']:.0f} to "
+                f"{NE['reps_moved_hi']:.0f} reps toward untouched Enterprise accounts, a {NE['move_gain_lo']:.1f}% to "
+                f"{NE['move_gain_hi']:.1f}% gain. Part of any gain from moves therefore comes from the assumed share of untouched "
+                "accounts that qualify."
             )
-        st.html(T.table_and_cards(rows, ["To", "Reps", "Why"]))
-    st.html(
-        T.note(
-            "A rep’s quarter is worth about the deals a rep can carry times the win rate times the deal size, so each "
-            "move goes where that product is higher and there is pipeline or whitespace to work. "
-            f"On {NE['companies']:.0f} companies with nothing planted, the plan still moves {NE['reps_moved_lo']:.0f} to "
-            f"{NE['reps_moved_hi']:.0f} reps toward untouched Enterprise accounts, a {NE['move_gain_lo']:.1f}% to "
-            f"{NE['move_gain_hi']:.1f}% gain. Part of any moves gain therefore comes from the whitespace assumption."
         )
-    )
+    st.html('<div class="wb-hr"></div>')
     st.markdown("#### Rolling out the moves")
     st.markdown(
         "The solver places reps. The handover decides whether the gain arrives, so I would pair it with three rules. "
@@ -446,7 +453,7 @@ with tabs[2]:
         mme = pods_cap.loc["Mid_Market / East"]
         within = [f"{decoy.loc[s_, 'lift']:.2f}x" for s_ in ("AI_Native", "PLG_Self_Serve")]
 
-        st.markdown("#### What the generator planted and what the analysis found")
+        st.markdown("#### Testing the analysis on planted problems")
         st.markdown(
             "The synthetic company has three planted problems and two decoys. The test is whether the SQL finds the "
             "problems and leaves the decoys alone, here and on companies rebuilt from other seeds."
@@ -472,7 +479,7 @@ with tabs[2]:
                         "Mis-sized territories",
                         "Two West pods at 1.7x to 2.0x coverage. Mid-Market East at 5.4x to 6.0x",
                         f"West pods at {west[0]} and {west[1]}. Mid-Market East at {mme['pipeline_coverage']:.2f}x, "
-                        f"{pct(mme['opp_load_pct'], 0)} of rated load, {pct(mme['win_rate_ttm'], 0)} win rate",
+                        f"reps hold {mme['opp_load_pct']:.1f} times the deals they can work, {pct(mme['win_rate_ttm'], 0)} win rate",
                         f"Found in {CE['territory']:.0f}",
                     ),
                     (
@@ -533,8 +540,13 @@ with tabs[2]:
         T.base_layout(fig, height=300, legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0))
         quarters = sorted(did["cohort_quarter"].unique())
         # Two-line quarter labels stay horizontal on a phone, where "2025-Q1" would be turned on its side.
-        fig.update_xaxes(tickvals=quarters, ticktext=[f"{q[-2:]}<br>{q[:4]}" for q in quarters], tickangle=0)
-        fig.update_yaxes(ticksuffix=" pts")
+        fig.update_xaxes(
+            tickvals=quarters,
+            ticktext=[f"{q[-2:]}<br>{q[:4]}" for q in quarters],
+            tickangle=0,
+            title=T.axis_title("Quarter"),
+        )
+        fig.update_yaxes(ticksuffix=" pts", title=T.axis_title("Change in setup completion"))
         st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
         sig = fq["step3_significance"]
         z = sig[sig["cohort_quarter"] == "2025-Q2"].set_index("segment")["z_score"]
@@ -593,21 +605,21 @@ with tabs[2]:
             x=xs.tolist(),
             y=(totals - routed_part).tolist(),
             marker_color=T.LIGHT,
-            name="Left in nurture",
+            name="Left to self-serve",
             text=[f"{v:,.0f}" for v in totals],
             textposition="outside",
             cliponaxis=False,
             constraintext="none",
-            hovertemplate="Score %{x} and above: %{y:,.0f} left in nurture<extra></extra>",
+            hovertemplate="Score %{x} and above: %{y:,.0f} left to self-serve<extra></extra>",
         )
         T.base_layout(fig, height=260, barmode="stack", showlegend=False)
-        fig.update_xaxes(title="Score (at or above)", type="category")
-        fig.update_yaxes(title="Leads")
+        fig.update_xaxes(title=T.axis_title("Lead score (at or above)"), type="category")
+        fig.update_yaxes(title=T.axis_title("Leads"))
         st.plotly_chart(fig, config=T.PLOT_CONFIG, width="stretch")
         owned = split.loc["AE-owned"]
         nurture = split.loc["Unassigned (self-serve nurture)"]
         st.markdown(
-            f"A rep-owned Tier 1 lead converts at {pct(owned['conversion_rate'])}, one left in nurture at "
+            f"A rep-owned Tier 1 lead converts at {pct(owned['conversion_rate'])}, one left to self-serve at "
             f"{pct(nurture['conversion_rate'])}. Reps chose which leads to own, so the routing gain is an upper bound "
             "until a holdout measures how well reps convert leads they did not choose."
         )

@@ -53,8 +53,17 @@ h2, h3, h4 {{ margin-top: 0.4rem; }}
 .wb-chip.ok, .wb-chip.edge {{ border-color: {INK}; color: {INK}; }}
 .wb-lab .wb-set-short {{ display: none; }}
 .wb-flip {{ display: block; font-size: 13.5px; color: {MUTED}; margin-top: 4px; }}
+.wb-how {{ border-top: 1px solid {RULE}; border-bottom: 1px solid {RULE}; padding: 6px 0 8px; margin: 2px 0 8px;
+          font-size: 13.5px; line-height: 1.5; color: {INK}; }}
+.wb-how .wb-how-t {{ font: 600 11.5px/1.4 {SANS}; letter-spacing: .05em; text-transform: uppercase; color: {MUTED};
+                    margin-bottom: 3px; }}
+.wb-how p {{ margin: 0 0 3px; }}
+details.wb-how {{ display: none; }}
+details.wb-how summary {{ cursor: pointer; font: 600 12px/1.6 {SANS}; letter-spacing: .05em; text-transform: uppercase;
+                         color: {MUTED}; }}
 .wb-kpis {{ display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid {RULE}; border-bottom: 1px solid {RULE};
            margin: 10px 0 4px; }}
+.wb-kpis.n3 {{ grid-template-columns: repeat(3, 1fr); }}
 .wb-kpi {{ padding: 8px 14px; border-left: 1px solid {RULE}; }}
 .wb-kpi:first-child {{ border-left: 0; padding-left: 0; }}
 .wb-k {{ font-size: 13px; color: {MUTED}; }}
@@ -92,6 +101,10 @@ h2, h3, h4 {{ margin-top: 0.4rem; }}
 @media (max-width: 640px) {{
   /* Where the key numbers and chart sit beside the inputs, show them first on a phone. */
   [data-testid="stHorizontalBlock"]:has(.wb-kpis) {{ flex-direction: column-reverse; }}
+  div.wb-how {{ display: none; }}
+  details.wb-how {{ display: block; }}
+  .wb-kpis.n3 {{ grid-template-columns: 1fr 1fr; }}
+  .wb-kpis.n3 .wb-kpi:nth-child(3) {{ grid-column: 1 / -1; }}
   .wb-tbl {{ display: none; }}
   .wb-cards {{ display: block; }}
   .stMainBlockContainer {{ padding: 0.75rem 1rem 2rem; }}
@@ -155,14 +168,28 @@ def problem_block(message: str) -> str:
     )
 
 
+def axis_title(text: str) -> dict[str, Any]:
+    """Axis title in the muted chart style. Every chart names both axes."""
+    return dict(text=text, font=dict(size=12, color=MUTED), standoff=8)
+
+
 def kpi_grid(items: list[tuple[str, str, str, bool]]) -> str:
-    """(label, value, basis, is_breach) for four key numbers."""
+    """(label, value, basis, is_breach) for three or four key numbers, one column each on wide screens."""
     cells = "".join(
         f'<div class="wb-kpi"><div class="wb-k">{escape(k)}</div>'
         f'<div class="wb-v{" breach" if bad else ""}">{escape(v)}</div><div class="wb-d">{escape(d)}</div></div>'
         for k, v, d, bad in items
     )
-    return f'<div class="wb-kpis">{cells}</div>'
+    return f'<div class="wb-kpis n{len(items)}">{cells}</div>'
+
+
+def how_block(title: str, paragraphs: list[str]) -> tuple[str, str]:
+    """The rule behind the result. Open above it on wide screens, a closed section under it on phones.
+    Paragraphs are trusted HTML built by the app (escaped text with <b> or <i> marks)."""
+    body = "".join(f"<p>{p_}</p>" for p_ in paragraphs)
+    desk = f'<div class="wb-how"><div class="wb-how-t">{escape(title)}</div>{body}</div>'
+    phone = f'<details class="wb-how"><summary>{escape(title)}</summary>{body}</details>'
+    return desk, phone
 
 
 def group_label(text: str, tag: str = "") -> str:

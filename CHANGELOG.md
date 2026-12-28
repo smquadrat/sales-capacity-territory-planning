@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.0: Terms up front and a bridge that adds up
+
+- A short block under the title defines pod, Tier 1 lead, routable lead and the deal cap, before the result. On a phone it folds under the result.
+- The bridge shows $M with two decimals, rounded so the steps add up to the net change. Both axes are titled. The result gives the range the change lands in for 8 of 10 simulated quarters.
+- The moves table sits beside the inputs, with each reason in plain words.
+- Every input steps in whole numbers.
+- A limit test drives every input to both ends of its range. A browser smoke test and a screenshot comparison script run before release.
+
 ## v4.2.1: Reset works
 
 - Reset and Reset these assumptions now restore every input on screen. Before, they reran the app but the inputs kept their edits.

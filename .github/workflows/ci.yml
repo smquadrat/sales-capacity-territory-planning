@@ -35,3 +35,22 @@ jobs:
         run: pip install -r requirements.txt
       - name: Generate warehouse and run tests
         run: python data/generate_synthetic_gtm.py && pytest -v
+
+  browser:
+    # Reset buttons, examples switched after edits, phone widths, named chart axes and waterfall labels that add up.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies and Chromium
+        run: |
+          pip install -r requirements.txt playwright==1.63.0
+          python -m playwright install --with-deps chromium
+      - name: Generate warehouse
+        run: python data/generate_synthetic_gtm.py
+      - name: Browser smoke test
+        env:
+          RUN_BROWSER_TESTS: "1"
+        run: python -m pytest -q tests/browser
