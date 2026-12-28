@@ -1,7 +1,7 @@
 [project]
 name = "sales-capacity-territory-planning"
 version = "4.3.1"
-description = "Sales capacity planning in DuckDB SQL and a SciPy mixed-integer program: rep moves, lead routing and a setup diagnosis. Synthetic company, checked on 40 regenerated ones. Streamlit app."
+description = "Sales capacity planning in DuckDB SQL and a SciPy mixed-integer program: rep moves, lead routing and a setup diagnosis. Synthetic company, checked on 40 regenerated ones. Interactive demo."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"

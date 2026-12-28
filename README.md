@@ -20,8 +20,8 @@ two decoys planted in it. The analysis recovers all three and rejects both decoy
 The same SQL and optimizer were then rerun on 40 companies rebuilt from other seeds, so no result rests on
 one draw of the data ([company study](#company-study-40-regenerated-companies)).
 
-On the same data the model moves 7 AEs out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
-routes 196 high-scoring leads to AEs. Projected quarterly ARR rises 7.2% ($1.29M), with a P10 to P90 range of
+On the same data the model moves 7 reps out of Mid-Market (6 to the West pods, 1 to Enterprise East) and
+routes 196 high-scoring leads to reps. Projected new ARR rises 7.2% ($1.29M), with a P10 to P90 range of
 $0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 $2.40M to $2.55M. In 2,000 quarters simulated from the same model, the plan beats the current allocation 95% of the time. Leads with the top score of 100 convert at 42.5%, against 19.0% for all scored leads.
 Holding this quarter’s 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
 simple rule beats the optimizer on any of the 40 regenerated companies ([details](#optimizer-vs-simple-rules)). These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
@@ -93,14 +93,14 @@ beyond the control, the size at which the cliff alert fires.
 
 ### Unowned leads
 
-Top-tier AI leads close 2.4x faster than other accounts at 2.8x the deal size. 60% of them have no AE.
-AE-owned leads in that tier convert at about twice the rate of those left in nurture. Part of that gap may be
-selection if AEs picked the better accounts. Routing should start as a randomized holdout.
+Top-tier AI leads close 2.4x faster than other accounts at 2.8x the deal size. 60% of them have no rep.
+Rep-owned leads in that tier convert at about twice the rate of those left in nurture. Part of that gap may be
+selection if reps picked the better accounts. Routing should start as a randomized holdout.
 
 ### Territory load
 
 Two West territories have under 2x pipeline coverage and win rates around 40%. Mid-Market East has almost 6x
-coverage, its reps carry 190% of rated load and its win rate is 13%. The optimizer moves reps from Mid-Market
+coverage, its reps hold 1.9 times the deals they can work and its win rate is 13%. The optimizer moves reps from Mid-Market
 to the under-covered territories and routes the top leads to AI-native reps.
 
 ### API volume
@@ -121,7 +121,7 @@ test with a tolerance.
 |---|---|---|
 | Activation drop | Step 3 conversion falls from about 64% to about 41% for PLG and Mid-Market from 2025-Q2 | 63.3% to 39.3%, z = -17.3 and -13.7. 21 to 26.5 points net of the control group |
 | High-value leads with no owner | Top AI leads close about 2.4x faster at about 2.8x the deal size. About 60% unassigned | 2.4x faster, 2.83x deal size, 60% unassigned |
-| Mis-sized territories | Two West territories at 1.7x to 2.0x pipeline coverage. Mid-Market East at 5.4x to 6.0x | 1.81x and 1.88x. Mid-Market East at 5.80x, 190% of rated load, 13% win rate |
+| Mis-sized territories | Two West territories at 1.7x to 2.0x pipeline coverage. Mid-Market East at 5.4x to 6.0x | 1.81x and 1.88x. Mid-Market East at 5.80x, reps hold 1.9 times the deals they can work, 13% win rate |
 | Year-end dip (decoy) | Lower-intent year-end signups in every segment | Flagged as an all-segment dip in 2025-Q4 and netted out |
 | API volume (decoy) | Raw API volume that predicts conversion only when segments are pooled | 1.31x lift pooled, 1.01x and 0.97x within segment. Left out of the score |
 
@@ -331,8 +331,8 @@ One run on the synthetic company. Dollar figures are illustrative. PDF version:
 
 ### Recommendation
 
-Move 7 AEs out of Mid-Market: 6 to the West pods and 1 to Enterprise East. Route the top Tier 1 AI PQLs to AEs.
-With no added headcount, projected Closed-Won ARR rises $1.29M next quarter (P10 to P90: $0.25M to $2.45M) and
+Move 7 reps out of Mid-Market: 6 to the West pods and 1 to Enterprise East. Route 196 Tier 1 leads to reps.
+With no added headcount, projected new ARR rises $1.29M next quarter (P10 to P90: $0.25M to $2.45M) and
 about $4.3M over three quarters as moved reps ramp. Separately, A/B test the pre-2025-Q2 version of the
 self-serve setup flow.
 
@@ -345,24 +345,24 @@ self-serve setup flow.
 ### Findings
 
 1. **Activation:** workspace-to-SSO/API-key conversion for PLG and Mid-Market fell from 63.3% to 39.3% in
-   2025-Q2 (z = -17.3 and -13.7, p < 0.0001) and hasn’t recovered. Enterprise and AI-native accounts didn’t
+   2025-Q2 (z = −17.3 and −13.7, p < 0.0001) and hasn’t recovered. Enterprise and AI-native accounts didn’t
    move. Net of that control group the drop is 21 to 26.5 points every quarter. About 5,000 accounts missed
    Step 3 against the prior rate.
-2. **Lead routing:** Tier 1 PQLs close 2.4x faster at 2.8x the ACV of non-PQL accounts. 60% have no AE.
-   AE-owned Tier 1 converts at 60.5%. Tier 1 left in nurture converts at 29.9%.
+2. **Lead routing:** Tier 1 leads close 2.4x faster at 2.8x the ACV of other accounts. 60% have no rep.
+   Rep-owned Tier 1 leads convert at 60.5%. Tier 1 leads left in nurture convert at 29.9%.
 3. **Territory capacity:** AI-native West (1.8x coverage) and Enterprise West (1.9x) are short of pipeline
-   with win rates around 40%. Mid-Market East runs 5.8x coverage at 190% of rated opp capacity, with a 13% win
-   rate and a 112-day average open-opp age.
+   with win rates around 40%. Mid-Market East runs 5.8x coverage and its reps hold 1.9 times the deals they can
+   work, with a 13% win rate and a 112-day average open-opp age.
 
 ### Impact (synthetic company, illustrative only)
 
-| Step | Projected quarterly ARR |
-|------|------------------------:|
-| Current state (work past rated capacity counts at half the win rate) | $17.87M |
-| Enforce SLA cap | -$0.75M |
-| Reallocate 7 AEs | +$1.14M |
-| Route 196 Tier 1 PQLs | +$0.90M |
-| **Optimized, Q+1** | **$19.16M (+$1.29M, P10 to P90 +$0.25M to +$2.45M)** |
+| Step | Projected new ARR |
+|------|------------------:|
+| Today (deals past what reps can work count at half the win rate) | $17.87M |
+| Deal cap | −$0.75M |
+| Rep moves (7 reps) | +$1.14M |
+| Routing (196 Tier 1 leads, an upper bound) | +$0.90M |
+| **Plan, Q+1** | **$19.16M (+$1.29M, P10 to P90 +$0.25M to +$2.45M)** |
 
 | Quarter | Moved-rep productivity | Incremental ARR | P10 to P90 | Simulations above current |
 |---------|-----------------------:|----------------:|-----------:|--------------------------:|
@@ -370,13 +370,13 @@ self-serve setup flow.
 | Q+2 | 85% | $1.49M | $0.45M to $2.63M | 97% |
 | Q+3 | 100% | $1.50M | $0.48M to $2.65M | 97% |
 
-One more AE in AI-native West, Enterprise West or Enterprise East adds about $232K in the first quarter and
-about $386K a quarter once ramped. Compare with fully loaded AE cost before approving hires.
+One more rep in AI-native West, Enterprise West or Enterprise East adds about $232K in the first quarter and
+about $386K a quarter once ramped. Compare with fully loaded rep cost before approving hires.
 
 ### Risks
 
-- **Routed PQL conversion:** the largest sensitivity. If AEs convert routed Tier 1 accounts 20% worse than
-  today’s AE-owned Tier 1, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If AE-owned
+- **Routed lead conversion:** the largest sensitivity. If reps convert routed Tier 1 leads 20% worse than
+  today’s rep-owned Tier 1 leads, the Q+1 gain falls to $0.52M. At 20% better it rises to $2.63M. If rep-owned
   conversion fell to about 39%, against 29.9% for self-serve, routing would add nothing and the plan would
   still gain $0.39M from the deal cap and the rep moves. Run routing as a randomized holdout for the first month.
 - **Ramp speed:** the Q+1 gain ranges from $0.86M (40% first-quarter productivity) to $1.89M (80%).

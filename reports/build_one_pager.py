@@ -39,7 +39,7 @@ NAVY, SLATE, GRAY, RISK, INK, MUTED = "#1F3A5F", "#4A7BA6", "#8A96A3", "#B5523B"
 
 
 def usd(x: float, digits: int = 1) -> str:
-    sign = "-" if x < 0 else ""
+    sign = "\u2212" if x < 0 else ""
     x = abs(x)
     if x >= 1e6:
         return f"{sign}${x / 1e6:.{digits}f}M"
@@ -62,7 +62,7 @@ def _move_summary(moves: pd.DataFrame) -> str:
     rest = moves[~moves["to_pod"].str.endswith("West")]
     parts = [f"{to_west} to the West pods"] if to_west else []
     parts += [f"{int(r.reps)} to {_plain(r.to_pod)}" for r in rest.itertuples()]
-    return f"Move {total} AEs out of {src}: " + ", ".join(parts)
+    return f"Move {total} reps out of {src}: " + ", ".join(parts)
 
 
 def _png(fig: plt.Figure) -> io.BytesIO:
@@ -86,9 +86,15 @@ def _axes(ax: plt.Axes) -> None:
 def step3_chart(qoq: pd.DataFrame) -> io.BytesIO:
     fig, ax = plt.subplots(figsize=(3.6, 2.1))
     palette = {"Enterprise": NAVY, "AI_Native": SLATE, "Mid_Market": RISK, "PLG_Self_Serve": GRAY}
+    names = {
+        "Enterprise": "Enterprise",
+        "AI_Native": "AI-native",
+        "Mid_Market": "Mid-Market",
+        "PLG_Self_Serve": "PLG self-serve",
+    }
     for seg, color in palette.items():
         d = qoq[qoq["segment"] == seg]
-        ax.plot(d["cohort_quarter"], d["step3_rate"], color=color, lw=1.8, marker="o", ms=3.5, label=seg)
+        ax.plot(d["cohort_quarter"], d["step3_rate"], color=color, lw=1.8, marker="o", ms=3.5, label=names[seg])
     ax.axvline("2025-Q2", color=MUTED, lw=0.8, ls=":")
     ax.yaxis.set_major_formatter(PercentFormatter(1.0, decimals=0))
     ax.set_ylim(0.3, 0.75)
@@ -100,7 +106,7 @@ def step3_chart(qoq: pd.DataFrame) -> io.BytesIO:
 
 def bridge_chart(waterfall: pd.DataFrame) -> io.BytesIO:
     fig, ax = plt.subplots(figsize=(3.6, 2.1))
-    labels = ["Current", "Enforce\nSLA", "Reallocate\nAEs", "Route\nTier 1", "Optimized"]
+    labels = ["Today", "Deal\ncap", "Rep\nmoves", "Routing", "Plan"]
     running, bottoms, heights, cols = 0.0, [], [], []
     for _, r in waterfall.iterrows():
         if r["measure"] == "absolute" or r["measure"] == "total":
@@ -120,7 +126,7 @@ def bridge_chart(waterfall: pd.DataFrame) -> io.BytesIO:
     lo = min(waterfall["arr_usd"].iloc[0], waterfall["arr_usd"].iloc[-1]) * 0.9
     ax.set_ylim(lo, waterfall["arr_usd"].iloc[-1] * 1.06)
     ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"${v / 1e6:.0f}M"))
-    ax.set_title("Projected quarterly ARR bridge", fontsize=8, color=INK, loc="left")
+    ax.set_title("Projected new ARR for the quarter, today to plan", fontsize=8, color=INK, loc="left")
     _axes(ax)
     return _png(fig)
 
@@ -145,7 +151,8 @@ def build(out: Path = OUT) -> Path:
     post_rate = post["sso_or_api_key"].sum() / post["workspace_created"].sum()
     t1 = pql["tier_lift"].set_index("pql_tier").loc["Tier 1"]
     pods = cap["pod_capacity"].set_index("pod")
-    moves = "; ".join(f"{_plain(r.from_pod)} to {_plain(r.to_pod)} ({r.reps})" for r in res.moves.itertuples())
+    legs = [f"{_plain(r.from_pod)} to {_plain(r.to_pod)} ({r.reps})" for r in res.moves.itertuples()]
+    moves = legs[0] if len(legs) == 1 else ", ".join(legs[:-1]) + " and " + legs[-1]
     did = funnel["step3_did"]
     did_post = did[did["segment"].isin(["PLG_Self_Serve", "Mid_Market"]) & (did["cohort_quarter"] >= "2025-Q2")]
     did_lo, did_hi = did_post["did_effect_pp"].abs().min(), did_post["did_effect_pp"].abs().max()
@@ -171,9 +178,9 @@ def build(out: Path = OUT) -> Path:
         Spacer(1, 6),
         Paragraph("Recommendation", h2),
         Paragraph(
-            f"{move_summary}. Route {res.pql_routed:,.0f} Tier 1 AI PQLs to AEs. On the synthetic company, "
-            f"projected quarterly ARR rises <b>{usd(res.incremental_arr, 2)}</b> in the first quarter "
-            f"(P10 to P90: ${phased['incremental_p10'].iloc[0] / 1e6:.2f}M to "
+            f"{move_summary}. Route {res.pql_routed:,.0f} Tier 1 leads to reps. On the synthetic company, "
+            f"projected new ARR rises <b>{usd(res.incremental_arr, 2)}</b> in the first quarter "
+            f"(P10 to P90: {usd(phased['incremental_p10'].iloc[0], 2)} to "
             f"{usd(phased['incremental_p90'].iloc[0], 2)}) "
             "with no added headcount. Over three quarters the gain is "
             f"{usd(phased['cumulative_incremental'].iloc[-1])} as moved reps ramp. "
@@ -187,7 +194,7 @@ def build(out: Path = OUT) -> Path:
             Paragraph("<b>A. Self-serve activation broke in 2025-Q2</b>", body),
             Paragraph(
                 f"PLG and Mid-Market workspace-to-SSO/API-key conversion fell from {pre_rate:.1%} to {post_rate:.1%} "
-                "(z below -13, p < 0.0001). Enterprise and AI-native accounts did not move. Against that control "
+                "(z below \u221213, p < 0.0001). Enterprise and AI-native accounts did not move. Against that control "
                 f"group the drop is {did_lo:.1f} to {did_hi:.1f} points in each quarter since. The 2025-Q4 dip hit "
                 "every segment, so it is netted out.",
                 body,
@@ -196,8 +203,8 @@ def build(out: Path = OUT) -> Path:
         [
             Paragraph("<b>B. Top AI leads have no owner</b>", body),
             Paragraph(
-                f"Tier 1 PQLs close {t1['velocity_lift_vs_non_pql']:.1f}x faster at {t1['acv_lift_vs_non_pql']:.1f}x "
-                f"the ACV of non-PQL accounts, yet {t1['unassigned_share']:.0%} have no AE. Raw API volume was "
+                f"Tier 1 leads close {t1['velocity_lift_vs_non_pql']:.1f}x faster at {t1['acv_lift_vs_non_pql']:.1f}x "
+                f"the ACV of other accounts, yet {t1['unassigned_share']:.0%} have no rep. Raw API volume was "
                 "tested and dropped: its lift comes from segment mix and disappears within each segment.",
                 body,
             ),
@@ -207,10 +214,11 @@ def build(out: Path = OUT) -> Path:
             Paragraph(
                 f"AI-native West ({pods.loc['AI_Native / West', 'pipeline_coverage']:.1f}x) and Enterprise West "
                 f"({pods.loc['Enterprise / West', 'pipeline_coverage']:.1f}x) are short of pipeline "
-                "despite ~40% win rates. "
-                f"Mid-Market East runs {pods.loc['Mid_Market / East', 'pipeline_coverage']:.1f}x coverage at "
-                f"{pods.loc['Mid_Market / East', 'opp_load_pct']:.0%} of rated opp capacity and a "
-                f"{pods.loc['Mid_Market / East', 'win_rate_ttm']:.0%} win rate.",
+                "despite win rates around 40%. "
+                f"Mid-Market East runs {pods.loc['Mid_Market / East', 'pipeline_coverage']:.1f}x coverage, "
+                f"its reps hold {pods.loc['Mid_Market / East', 'opp_load_pct']:.1f} times the deals they can work "
+                "and its win rate is "
+                f"{pods.loc['Mid_Market / East', 'win_rate_ttm']:.0%}.",
                 body,
             ),
         ],
@@ -246,26 +254,29 @@ def build(out: Path = OUT) -> Path:
     story += [
         Paragraph("Plan", h2),
         Paragraph(
-            f"Moves: {moves}. Every pod ends at or under its SLA. One more AE in {_plain(top['pod'])} returns about "
+            f"Moves: {moves}. Every rep ends at or under the deal cap. "
+            f"One more rep in {_plain(top['pod'])} returns about "
             f"{usd(top['marginal_arr_this_qtr'])} in its first quarter, about {usd(top['marginal_arr_ramped'])} "
-            "per quarter once ramped. Compare that with fully loaded AE cost before adding headcount.",
+            "per quarter once ramped. Compare that with fully loaded rep cost before adding headcount.",
             body,
         ),
         Paragraph("Risks", h2),
         Paragraph(
-            "The gain is most sensitive to how well AEs convert routed Tier 1 accounts (a 20% miss cuts the gain by "
-            "more than half) and to transfer ramp speed. Part of the AE-owned vs nurture gap may be selection, so run "
+            "The gain is most sensitive to how well reps convert routed Tier 1 leads (a 20% miss cuts the gain by "
+            "more than half) and to how fast moved reps ramp. Part of the gap between rep-owned and nurtured leads "
+            "may be selection, so run "
             "routing as a randomized holdout for the first month. The model treats pipeline as steady state and "
             "ignores recruiting and reassignment costs.",
             body,
         ),
         Paragraph("Method", h2),
         Paragraph(
-            "DuckDB SQL (staging, intermediate and mart layers) measures the funnel, PQL lift and pod coverage. "
-            "A mixed-integer program (scipy.optimize.milp, HiGHS) chooses integer rep moves and PQL routing to "
-            "maximize projected Closed-Won ARR within the headcount budget, per-rep SLA cap, coverage floors, "
-            "PQL supply and quota ceilings, with moved reps at 60% productivity. "
-            "Today, work past each pod's rated capacity is scored at half the pod win rate.",
+            "DuckDB SQL (staging, intermediate and mart layers) measures the funnel, Tier 1 lead lift "
+            "and pod coverage. "
+            "A mixed-integer program (scipy.optimize.milp, HiGHS) chooses whole-rep moves and lead routing to "
+            "maximize projected new ARR within the headcount budget, the per-rep deal cap, coverage floors, "
+            "Tier 1 lead supply and quota ceilings, with moved reps at 60% productivity. "
+            "Today, deals past what a pod\u2019s reps can work are scored at half the pod\u2019s win rate.",
             body,
         ),
     ]
