@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.3.2: Range follows the ramp
+
+- The simulated range and the share of quarters above today now use the moved-rep productivity the reader sets. Before, they always assumed 60% in the first quarter, so at 90% or 100% the gain fell outside its own range. Default results are unchanged.
+- At full ramp the Gain box says more than 99% instead of 100%.
+- The deal cap stops at 25, the most any rep in the data can carry. Higher values changed nothing.
+- The README drops the test count.
+
 ## v4.3.1: Review fixes
 
 - The first screen fits at 1280 by 900: the terms run as one paragraph and the bridge note is shorter.

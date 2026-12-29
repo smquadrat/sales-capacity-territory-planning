@@ -336,7 +336,14 @@ with tabs[0]:
         )
         donors = res.pod_plan.loc[res.pod_plan["shift"] < 0, "segment_focus"].map(SEG_LABEL).unique().tolist()
         moved_from = f"of {n.headcount}, out of {join_and(donors)}" if n.reps_moved and donors else f"of {n.headcount}"
-        gain_basis = f"above today in {pct(share_up, 0)} of 2,000 simulated quarters" if share_up is not None else ""
+        share_shown = (
+            "more than 99%"
+            if share_up is not None and share_up >= 0.995
+            else pct(share_up, 0)
+            if share_up is not None
+            else ""
+        )
+        gain_basis = f"above today in {share_shown} of 2,000 simulated quarters" if share_up is not None else ""
         st.html(
             T.kpi_grid(
                 [

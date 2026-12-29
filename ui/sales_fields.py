@@ -24,9 +24,10 @@ FIELDS: tuple[Field, ...] = (
         "Plan limits",
         "bench",
         10,
-        40,
+        25,
         1,
-        help="The plan drops work past this many open deals per rep. Today’s projected ARR never moves with it.",
+        help="The plan drops work past this many open deals per rep. Today’s projected ARR never moves with it. "
+        "25 is the most any rep here can carry.",
     ),
     Field(
         "capture",

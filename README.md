@@ -69,7 +69,7 @@ or customer data is used.
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python data/generate_synthetic_gtm.py   # builds data/gtm.duckdb
-pytest -v                               # 85 tests
+pytest -v                               # model, SQL and app tests
 streamlit run dashboard.py              # the workbench app, builds the warehouse if missing
 python -m model.checks                  # company and null studies, property checks, range stability (about three minutes)
 ```
@@ -449,7 +449,7 @@ edits, no sideways scroll at 390 px, a title on every chart axis and waterfall l
 `python scripts/check_screens.py` captures every tab at 1280 and 390 px and lists any screen that changed against the
 approved images.
 
-`pytest -v` runs 85 tests covering:
+`pytest -v` covers:
 
 - deterministic generation, schema and integrity
 - layer builds and every mart block

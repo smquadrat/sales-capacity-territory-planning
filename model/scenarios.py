@@ -176,8 +176,8 @@ def phased_plan(
 ) -> pd.DataFrame:
     """Re-score current state and the chosen plan for three quarters.
 
-    Moves are fixed at the optimized plan; moved reps follow
-    TRANSFER_RAMP_CURVE and reps already ramping follow RAMPING_CURVE. Routing
+    Moves are fixed at the optimized plan. Moved reps start at settings.transfer_ramp, then follow
+    TRANSFER_RAMP_CURVE. Reps already ramping follow RAMPING_CURVE. Routing
     and work allocation are re-solved each quarter. The range comes from
     joint draws of pod win rate (sd 10%), pod ACV (sd 8%) and AE-owned
     Tier 1 conversion (sd 12%), applied to both scenarios with common random
@@ -190,7 +190,10 @@ def phased_plan(
     acv = np.exp(rng.normal(0, 0.08, (n_draws, P)))
     conv = np.exp(rng.normal(0, 0.12, n_draws))
     rows = []
-    for q, (t_ramp, r_ramp) in enumerate(zip(TRANSFER_RAMP_CURVE, RAMPING_CURVE, strict=False), start=1):
+    # Quarter 1 uses the ramp the plan was solved with, so the range follows the setting. Later quarters never
+    # fall below it.
+    transfer_curve = (settings.transfer_ramp, *(max(settings.transfer_ramp, t) for t in TRANSFER_RAMP_CURVE[1:]))
+    for q, (t_ramp, r_ramp) in enumerate(zip(transfer_curve, RAMPING_CURVE, strict=True), start=1):
         s = replace(settings, transfer_ramp=t_ramp, ramping_factor=r_ramp)
         base = solve_scenario(
             inputs,

@@ -153,6 +153,17 @@ def test_no_moves_when_moved_reps_are_unproductive(inputs):
     assert line.sentence.startswith("The model keeps every one of 49 reps in place")
 
 
+def test_simulated_range_follows_the_ramp_setting(inputs):
+    """The gain on screen has to sit inside the range printed beside it, whatever ramp the reader sets."""
+    for ramp in (0.3, 0.6, 0.9, 1.0):
+        s = OptimizerSettings(transfer_ramp=ramp)
+        r = optimize(inputs, s)
+        first = phased_plan(inputs, s, r).iloc[0]
+        assert first["transfer_ramp"] == ramp
+        assert first["incremental_p10"] <= first["incremental_arr"] <= first["incremental_p90"]
+        assert first["incremental_arr"] == pytest.approx(r.incremental_arr, rel=1e-6)
+
+
 def test_plan_below_today_is_named(inputs):
     # A loose ramp with no routing and a harsh cap: enforcing the cap costs more than the moves add.
     s = OptimizerSettings(transfer_ramp=0.2, pql_capture=0.0, max_opps_per_rep=12, overflow_degrade=0.9)

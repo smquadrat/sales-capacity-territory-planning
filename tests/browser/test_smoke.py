@@ -30,7 +30,7 @@ APP = "dashboard.py"
 PRESETS: list[str | None] = [None]
 TABS = ["Plan", "Assumptions", "Evidence", "Method"]
 FIRST_TAB = "Plan"
-BENCH, BENCH_STEP = "Most open deals per rep", 2
+BENCH, BENCH_STEP = "Most open deals per rep", -2  # the default is the top of the range
 ASSUMPTION, ASSUMPTION_STEP = "Smallest pod, reps", 1
 
 
