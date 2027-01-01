@@ -26,8 +26,8 @@ $0.25M to $2.45M. Across 20 simulation seeds, P10 runs $0.19M to $0.27M and P90 
 Holding this quarter’s 7 moves fixed, the gain reaches $1.50M by the third quarter. At the default 60% ramp, neither
 simple rule beats the optimizer on any of the 40 regenerated companies ([details](#optimizer-vs-simple-rules)). These figures describe the synthetic company only. The main gaps are listed under [What the model ignores](#what-the-model-ignores).
 
-The capacity example in my essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
-comes from this model. [A short summary of the model](https://sebastianquadrat.com/work/#territory) is on my website.
+My essay [AI can show your sales team where its time changes the outcome](https://sebastianquadrat.com/writing/ai-shows-where-sales-time-changes-the-outcome/)
+argues for deciding where the current team’s time goes before adding people. This model follows the same order. [A short summary of the model](https://sebastianquadrat.com/work/#territory) is on my website.
 
 ![System overview](docs/diagrams/system_schematic.png)
 
